@@ -5,7 +5,7 @@ import matplotlib.pyplot as plt
 np.set_printoptions(formatter={"float_kind": "{:.6f}".format})
 
 Vdc = 120.0  # V
-C = 1e3     # F
+C = 1e5     # F
 Rarm = 0.001 # Ohms
 Larm = 1e-3  # H
 Rf = 0.5    # Ohms
@@ -51,16 +51,18 @@ def y_out(u, x):
         The output vector.
     """
     vgrid = 0
-    y = np.zeros(5*phases)
+    y = np.zeros(7*phases)
     for leg in range(phases):
         vupper = np.sum(switch_states[leg*2*N : leg*2*N + N]*x[leg*2*N : leg*2*N + N]) # voltage across the upper arm
         vlower = np.sum(switch_states[leg*2*N + N : leg*2*N + 2*N]*x[leg*2*N + N : leg*2*N + 2*N]) # voltage across the lower arm
         
-        y[leg*5] = (Larm*vgrid + Lf*(vlower - vupper) +  x[2*N*phases + phases + leg]*(Larm*Rf - Lf*Rarm))/(Larm + 2*Lf) # grid voltage
-        y[leg*5 + 1] = x[2*N*phases + leg] # circulating current
-        y[leg*5 + 2] = x[2*N*phases + phases + leg] # load current
-        y[leg*5 + 3] = x[2*N*phases + leg] + x[2*N*phases + phases + leg]/2 # upper arm current
-        y[leg*5 + 4] = x[2*N*phases + leg] - x[2*N*phases + phases + leg]/2 # lower arm current
+        y[leg*7] = (Larm*vgrid + Lf*(vlower - vupper) +  x[2*N*phases + phases + leg]*(Larm*Rf - Lf*Rarm))/(Larm + 2*Lf) # grid voltage
+        y[leg*7 + 1] = x[2*N*phases + leg] # circulating current
+        y[leg*7 + 2] = x[2*N*phases + phases + leg] # load current
+        y[leg*7 + 3] = x[2*N*phases + leg] + x[2*N*phases + phases + leg]/2 # upper arm current
+        y[leg*7 + 4] = x[2*N*phases + leg] - x[2*N*phases + phases + leg]/2 # lower arm current
+        y[leg*7 + 5] = vupper # upper arm voltage
+        y[leg*7 + 6] = vlower # lower arm voltage
     return y
 
 
@@ -90,7 +92,7 @@ if __name__ == "__main__":
         -------
         s : ndarray
             Switching states, shape (phases, 2, N).
-            Values: 0 or +1.
+            Values: -1, 0 or +1.
         """
         global _pwm_step
 
@@ -98,8 +100,8 @@ if __name__ == "__main__":
         _pwm_step += 1
 
         # Upper and lower arm references
-        m_upper = (1 - m) / 2
-        m_lower = (1 + m) / 2
+        m_upper = m
+        m_lower = -m
 
         # Phase-shifted triangular carriers
         phase_shift = 2 * np.pi * np.arange(N) / N
@@ -110,8 +112,15 @@ if __name__ == "__main__":
         # Switching states
         s = np.zeros((phases, 2, N), dtype=int)
 
-        s[:, 0, :] = (m_upper[:, None] > carrier).astype(int)
-        s[:, 1, :] = (m_lower[:, None] > carrier).astype(int)
+        s[:, 0, :] = (
+            (m_upper[:, None] > carrier).astype(int)
+            - (-m_upper[:, None] > carrier).astype(int)
+        )
+
+        s[:, 1, :] = (
+            (m_lower[:, None] > carrier).astype(int)
+            - (-m_lower[:, None] > carrier).astype(int)
+        )
 
         return s
     
@@ -119,6 +128,8 @@ if __name__ == "__main__":
     time_values = []
     load_currents = []
     output_voltages = []
+    upper_arm_voltages = []
+    lower_arm_voltages = []
     total_steps = int(T_MAX/dt)
     progress_interval = max(1, total_steps // 100)
 
@@ -135,11 +146,13 @@ if __name__ == "__main__":
         # Update the state using RK4
         t_i, x_i = RK4(dxdt, t_i, x_i, dt)
 
-        # Extract the load current and output voltage for each phase
-        phase_outputs = y_out(None, x_i).reshape(phases, 5)
+        # Extract the load current and voltages for each phase
+        phase_outputs = y_out(None, x_i).reshape(phases, 7)
         time_values.append(t_i)
         load_currents.append(phase_outputs[:, 2].copy())
         output_voltages.append(phase_outputs[:, 0].copy())
+        upper_arm_voltages.append(phase_outputs[:, 5].copy())
+        lower_arm_voltages.append(phase_outputs[:, 6].copy())
 
         completed_steps = i + 1
         if completed_steps % progress_interval == 0 or completed_steps == total_steps:
@@ -157,6 +170,8 @@ if __name__ == "__main__":
 
     load_currents = np.array(load_currents)
     output_voltages = np.array(output_voltages)
+    upper_arm_voltages = np.array(upper_arm_voltages)
+    lower_arm_voltages = np.array(lower_arm_voltages)
 
     plt.figure()
     for phase in range(phases):
@@ -173,6 +188,24 @@ if __name__ == "__main__":
     plt.xlabel("Tempo (s)")
     plt.ylabel("Tensão de saída (V)")
     plt.title("Tensões de saída por fase")
+    plt.grid(True)
+    plt.legend()
+
+    plt.figure()
+    for phase in range(phases):
+        plt.plot(time_values, upper_arm_voltages[:, phase], label=f"Fase {phase + 1}")
+    plt.xlabel("Tempo (s)")
+    plt.ylabel("Tensão do braço superior (V)")
+    plt.title("Tensões dos braços superiores por fase")
+    plt.grid(True)
+    plt.legend()
+
+    plt.figure()
+    for phase in range(phases):
+        plt.plot(time_values, lower_arm_voltages[:, phase], label=f"Fase {phase + 1}")
+    plt.xlabel("Tempo (s)")
+    plt.ylabel("Tensão do braço inferior (V)")
+    plt.title("Tensões dos braços inferiores por fase")
     plt.grid(True)
     plt.legend()
 
