@@ -1,21 +1,23 @@
 import numpy as np
 from runge_kutta import RK4
 import matplotlib.pyplot as plt
+from FPB import FiltroPassaBanda120Hz
 
 np.set_printoptions(formatter={"float_kind": "{:.6f}".format})
 
 Vdc = 120.0  # V
 C = 1e5     # F
-Rarm = 0.001 # Ohms
-Larm = 1e-3  # H
-Rf = 0.5    # Ohms
-Lf = 1e-2    # H
+Rarm = 0.01 # Ohms
+Larm = 1e-6  # H
+Rf = 0.01    # Ohms
+Lf = 1e-5    # H
 
 phases = 3
 N = 3 # SMs per arm
 Vc0 = Vdc / (2 * N)
 
 switch_states = np.array([0.0 for _ in range(2*N*phases)])     # switch states for each SM in each arm
+circulating_current_filters = [FiltroPassaBanda120Hz() for _ in range(phases)]
 
 x = np.array([Vc0 for _ in range(2*N*phases)] +     # capacitor voltages
              [0.0 for _ in range(2*phases)])        # circulating currents and load currents
@@ -51,18 +53,19 @@ def y_out(u, x):
         The output vector.
     """
     vgrid = 0
-    y = np.zeros(7*phases)
+    y = np.zeros(8*phases)
     for leg in range(phases):
         vupper = np.sum(switch_states[leg*2*N : leg*2*N + N]*x[leg*2*N : leg*2*N + N]) # voltage across the upper arm
         vlower = np.sum(switch_states[leg*2*N + N : leg*2*N + 2*N]*x[leg*2*N + N : leg*2*N + 2*N]) # voltage across the lower arm
         
-        y[leg*7] = (Larm*vgrid + Lf*(vlower - vupper) +  x[2*N*phases + phases + leg]*(Larm*Rf - Lf*Rarm))/(Larm + 2*Lf) # grid voltage
-        y[leg*7 + 1] = x[2*N*phases + leg] # circulating current
-        y[leg*7 + 2] = x[2*N*phases + phases + leg] # load current
-        y[leg*7 + 3] = x[2*N*phases + leg] + x[2*N*phases + phases + leg]/2 # upper arm current
-        y[leg*7 + 4] = x[2*N*phases + leg] - x[2*N*phases + phases + leg]/2 # lower arm current
-        y[leg*7 + 5] = vupper # upper arm voltage
-        y[leg*7 + 6] = vlower # lower arm voltage
+        y[leg*8] = (Larm*vgrid + Lf*(vlower - vupper) +  x[2*N*phases + phases + leg]*(Larm*Rf - Lf*Rarm))/(Larm + 2*Lf) # grid voltage
+        y[leg*8 + 1] = x[2*N*phases + leg] # circulating current
+        y[leg*8 + 2] = x[2*N*phases + phases + leg] # load current
+        y[leg*8 + 3] = x[2*N*phases + leg] + x[2*N*phases + phases + leg]/2 # upper arm current
+        y[leg*8 + 4] = x[2*N*phases + leg] - x[2*N*phases + phases + leg]/2 # lower arm current
+        y[leg*8 + 5] = vupper # upper arm voltage
+        y[leg*8 + 6] = vlower # lower arm voltage
+        y[leg*8 + 7] = circulating_current_filters[leg].atualizar(y[leg*8 + 1])
     return y
 
 
@@ -74,6 +77,8 @@ if __name__ == "__main__":
     dt = 1e-6   # simulation timestep
     fc = 2000  # carrier frequency (Hz)
     T_MAX = 0.1  # maximum simulation time (s)
+    FiltroPassaBanda120Hz.Ts = dt
+    circulating_current_filters = [FiltroPassaBanda120Hz() for _ in range(phases)]
 
     # Internal simulation time
     _pwm_step = 0
@@ -130,6 +135,8 @@ if __name__ == "__main__":
     output_voltages = []
     upper_arm_voltages = []
     lower_arm_voltages = []
+    circulating_currents = []
+    filtered_circulating_currents = []
     total_steps = int(T_MAX/dt)
     progress_interval = max(1, total_steps // 100)
 
@@ -147,10 +154,12 @@ if __name__ == "__main__":
         t_i, x_i = RK4(dxdt, t_i, x_i, dt)
 
         # Extract the load current and voltages for each phase
-        phase_outputs = y_out(None, x_i).reshape(phases, 7)
+        phase_outputs = y_out(None, x_i).reshape(phases, 8)
         time_values.append(t_i)
         load_currents.append(phase_outputs[:, 2].copy())
         output_voltages.append(phase_outputs[:, 0].copy())
+        circulating_currents.append(phase_outputs[:, 1].copy())
+        filtered_circulating_currents.append(phase_outputs[:, 7].copy())
         upper_arm_voltages.append(phase_outputs[:, 5].copy())
         lower_arm_voltages.append(phase_outputs[:, 6].copy())
 
@@ -172,6 +181,18 @@ if __name__ == "__main__":
     output_voltages = np.array(output_voltages)
     upper_arm_voltages = np.array(upper_arm_voltages)
     lower_arm_voltages = np.array(lower_arm_voltages)
+    circulating_currents = np.array(circulating_currents)
+    filtered_circulating_currents = np.array(filtered_circulating_currents)
+
+    _, axes = plt.subplots(phases, 1, sharex=True)
+    for phase, axis in enumerate(axes):
+        axis.plot(time_values, circulating_currents[:, phase], label="Corrente circulante")
+        axis.plot(time_values, filtered_circulating_currents[:, phase], label="Corrente filtrada")
+        axis.set_ylabel(f"Fase {phase + 1} (A)")
+        axis.grid(True)
+        axis.legend()
+    axes[-1].set_xlabel("Tempo (s)")
+    plt.suptitle("Corrente circulante e componente filtrada por fase")
 
     plt.figure()
     for phase in range(phases):
