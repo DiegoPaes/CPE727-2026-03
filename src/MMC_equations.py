@@ -5,16 +5,16 @@ from FPB import FiltroPassaBanda120Hz
 
 np.set_printoptions(formatter={"float_kind": "{:.6f}".format})
 
-Vdc = 120.0  # V
-C = 1e5     # F
+Vdc = 8e3  # V
+C = 1e-2     # F
 Rarm = 0.01 # Ohms
 Larm = 1e-6  # H
-Rf = 0.01    # Ohms
-Lf = 1e-5    # H
+Rf = 20.0    # Ohms
+Lf = Rf*1e-3    # H, FP = 0.936
 
 phases = 3
-N = 3 # SMs per arm
-Vc0 = Vdc / (2 * N)
+N = 10 # SMs per arm
+Vc0 = Vdc /  N
 
 switch_states = np.array([0.0 for _ in range(2*N*phases)])     # switch states for each SM in each arm
 circulating_current_filters = [FiltroPassaBanda120Hz() for _ in range(phases)]
@@ -86,7 +86,7 @@ if __name__ == "__main__":
 
     def phase_shift_pwm(m):
         """
-        Phase-Shift PWM for a Full-Bridge MMC.
+        Phase-Shifted Unipolar PWM for a Full-Bridge MMC.
 
         Parameters
         ----------
@@ -105,23 +105,25 @@ if __name__ == "__main__":
         _pwm_step += 1
 
         # Upper and lower arm references
-        m_upper = m
-        m_lower = -m
+        m_upper = (1 - m) / 2
+        m_lower = (1 + m) / 2
 
         # Phase-shifted triangular carriers
         phase_shift = 2 * np.pi * np.arange(N) / N
         phase = 2 * np.pi * fc * t + phase_shift
 
-        carrier = np.arccos(np.cos(phase)) / np.pi
+        carrier = 2 * np.arccos(np.cos(phase)) / np.pi - 1
 
         # Switching states
         s = np.zeros((phases, 2, N), dtype=int)
 
+        # Upper arm
         s[:, 0, :] = (
             (m_upper[:, None] > carrier).astype(int)
             - (-m_upper[:, None] > carrier).astype(int)
         )
 
+        # Lower arm
         s[:, 1, :] = (
             (m_lower[:, None] > carrier).astype(int)
             - (-m_lower[:, None] > carrier).astype(int)
@@ -142,7 +144,7 @@ if __name__ == "__main__":
 
     for i in range(total_steps):
         # Example modulation indices for testing
-        r = 0.8
+        r = 0.7778174593052024
         m = np.array([r*np.sin(2*np.pi*60*i*dt),
                       r*np.sin(2*np.pi*60*i*dt - 2*np.pi/3),
                       r*np.sin(2*np.pi*60*i*dt + 2*np.pi/3)])  # Modulation indices for each phase
