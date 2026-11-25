@@ -112,6 +112,35 @@ class PPOEALNetworkTests(unittest.TestCase):
             [batch["states"].shape[0] for batch in minibatches], [1, 1]
         )
 
+    def test_gae_bootstraps_truncated_episode_without_crossing_boundary(self):
+        """Bootstrap a time-limit truncation but stop GAE recurrence."""
+        buffer = MultiObjectiveRolloutBuffer(
+            buffer_size=1,
+            state_dim=2,
+            num_submodules=1,
+            gamma=0.9,
+            gae_lambda=0.8,
+        )
+        buffer.add(
+            [0, 0],
+            [1],
+            0.0,
+            1.0,
+            [0.0, 0.0],
+            [0.0, 0.0, 0.0],
+            True,
+            next_values=[2.0, 3.0, 4.0],
+            terminated=False,
+        )
+
+        rollout = buffer.compute_gae(
+            last_values=[100.0, 100.0, 100.0], last_done=True
+        )
+
+        np.testing.assert_allclose(
+            rollout["advantages"].numpy(), [[2.8, 2.7, 3.6]], rtol=1e-6
+        )
+
     def test_advantage_normalization_is_per_objective(self):
         """Normalize each objective independently over the supplied batch."""
         advantages = torch.tensor([[1.0, 2.0, 4.0], [3.0, 6.0, 8.0]])

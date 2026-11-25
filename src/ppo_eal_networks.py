@@ -259,9 +259,23 @@ class MultiObjectiveRolloutBuffer:
         self.costs = np.zeros((self.buffer_size, 2), dtype=np.float32)
         self.values = np.zeros((self.buffer_size, 3), dtype=np.float32)
         self.dones = np.zeros(self.buffer_size, dtype=np.float32)
+        self.terminateds = np.zeros(self.buffer_size, dtype=np.float32)
+        self.next_values = np.zeros((self.buffer_size, 3), dtype=np.float32)
+        self.has_next_values = np.zeros(self.buffer_size, dtype=bool)
         self.position = 0
 
-    def add(self, state, action, log_prob, reward, costs, values, done):
+    def add(
+        self,
+        state,
+        action,
+        log_prob,
+        reward,
+        costs,
+        values,
+        done,
+        next_values=None,
+        terminated=None,
+    ):
         """Append one transition from MMCEnv and the PPO-EAL networks.
 
         Args:
@@ -272,7 +286,11 @@ class MultiObjectiveRolloutBuffer:
             costs: Two costs from ``info["costs"]`` in ripple/circulating
                 current order.
             values: Reward, ripple-cost, and circulating-cost critic values.
-            done: Whether the transition ends an episode.
+            done: Whether the transition ends an episode, including truncation.
+            next_values: Optional critic values for the observation after this
+                transition, used to bootstrap truncated episodes.
+            terminated: Whether the transition ended in a terminal state. If
+                omitted, ``done`` is used for backward compatibility.
         """
         if self.position >= self.buffer_size:
             raise RuntimeError("rollout buffer is full; reset it before adding")
@@ -281,6 +299,9 @@ class MultiObjectiveRolloutBuffer:
         action_array = _as_numpy(action)
         costs_array = _as_numpy(costs)
         values_array = _as_numpy(values)
+        next_values_array = (
+            None if next_values is None else _as_numpy(next_values)
+        )
         if state_array.shape != (self.state_dim,):
             raise ValueError(f"state must have shape ({self.state_dim},)")
         if action_array.shape != (self.num_submodules,):
@@ -291,6 +312,8 @@ class MultiObjectiveRolloutBuffer:
             raise ValueError("costs must contain ripple and circulating costs")
         if values_array.shape != (3,):
             raise ValueError("values must contain one value per objective")
+        if next_values_array is not None and next_values_array.shape != (3,):
+            raise ValueError("next_values must contain one value per objective")
 
         index = self.position
         self.states[index] = state_array
@@ -300,6 +323,10 @@ class MultiObjectiveRolloutBuffer:
         self.costs[index] = costs_array
         self.values[index] = values_array
         self.dones[index] = float(done)
+        self.terminateds[index] = float(done if terminated is None else terminated)
+        if next_values_array is not None:
+            self.next_values[index] = next_values_array
+            self.has_next_values[index] = True
         self.position += 1
 
     def compute_gae(self, last_values, last_done, device="cpu"):
@@ -329,23 +356,33 @@ class MultiObjectiveRolloutBuffer:
         next_advantages = np.zeros(3, dtype=np.float32)
 
         for index in reversed(range(count)):
-            if index == count - 1:
-                next_values = last_values
-                nonterminal = 1.0 - float(last_done)
+            if self.dones[index]:
+                if self.terminateds[index] or not self.has_next_values[index]:
+                    next_values = np.zeros(3, dtype=np.float32)
+                else:
+                    next_values = self.next_values[index]
+                continuation = 0.0
+            elif index == count - 1:
+                if last_done:
+                    next_values = np.zeros(3, dtype=np.float32)
+                    continuation = 0.0
+                else:
+                    next_values = last_values
+                    continuation = 1.0
             else:
                 next_values = self.values[index + 1]
-                nonterminal = 1.0 - self.dones[index]
+                continuation = 1.0
 
             delta = (
                 rewards_and_costs[index]
-                + self.gamma * next_values * nonterminal
+                + self.gamma * next_values
                 - self.values[index]
             )
             next_advantages = (
                 delta
                 + self.gamma
                 * self.gae_lambda
-                * nonterminal
+                * continuation
                 * next_advantages
             )
             advantages[index] = next_advantages
