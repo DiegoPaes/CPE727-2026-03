@@ -1,12 +1,17 @@
 import numpy as np
-from runge_kutta import RK4
 import matplotlib.pyplot as plt
-from FPB import FiltroPassaBanda120Hz
+
+try:
+    from .runge_kutta import RK4
+    from .FPB import FiltroPassaBanda120Hz
+except ImportError:
+    from runge_kutta import RK4
+    from FPB import FiltroPassaBanda120Hz
 
 np.set_printoptions(formatter={"float_kind": "{:.6f}".format})
 
 Vdc = 8e3  # V
-C = 1e-2     # F
+C = 1e2     # F
 Rarm = 0.01 # Ohms
 Larm = 1e-6  # H
 Rf = 20.0    # Ohms
@@ -21,6 +26,8 @@ circulating_current_filters = [FiltroPassaBanda120Hz() for _ in range(phases)]
 
 x = np.array([Vc0 for _ in range(2*N*phases)] +     # capacitor voltages
              [0.0 for _ in range(2*phases)])        # circulating currents and load currents
+dt = 1e-6
+simulation_time = 0.0
 
 
 def dxdt(u, x):
@@ -69,22 +76,101 @@ def y_out(u, x):
     return y
 
 
+def reset_simulation(time_step=1e-6):
+    """Reinitialize the solver state, switching commands, and filters.
+
+    Args:
+        time_step: Integration period in seconds.
+
+    Returns:
+        A copy of the initial physical state vector.
+    """
+    global dt, simulation_time, switch_states, circulating_current_filters, x
+
+    if time_step <= 0:
+        raise ValueError("time_step must be positive")
+
+    dt = float(time_step)
+    simulation_time = 0.0
+    switch_states = np.zeros(2 * N * phases)
+    FiltroPassaBanda120Hz.Ts = dt*control_substeps
+    circulating_current_filters = [
+        FiltroPassaBanda120Hz() for _ in range(phases)
+    ]
+    x = np.array([Vc0 for _ in range(2 * N * phases)] + [0.0 for _ in range(2 * phases)])
+    return x.copy()
+
+
+def snapshot_simulation():
+    """Capture the global solver state for an independently managed env.
+
+    Returns:
+        A snapshot of the integration time, state, switching commands, and
+        circulating-current filters.
+    """
+    return {
+        "time_step": dt,
+        "simulation_time": simulation_time,
+        "switch_states": switch_states.copy(),
+        "state": x.copy(),
+        "filters": circulating_current_filters.copy(),
+    }
+
+
+def restore_simulation(snapshot):
+    """Restore a previously captured solver state before advancing it.
+
+    Args:
+        snapshot: State returned by :func:`snapshot_simulation`.
+    """
+    global dt, simulation_time, switch_states, circulating_current_filters, x
+
+    dt = snapshot["time_step"]
+    simulation_time = snapshot["simulation_time"]
+    switch_states = snapshot["switch_states"].copy()
+    x = snapshot["state"].copy()
+    circulating_current_filters = snapshot["filters"].copy()
+
+
+def step_simulation(switching_commands):
+    """Advance the physical model by one integration period.
+
+    Args:
+        switching_commands: Flat vector of -1, 0, or +1 commands, one per
+            submodule.
+
+    Returns:
+        A tuple containing the updated simulation time, state vector, and
+        phase outputs shaped as (phases, 8).
+    """
+    global simulation_time, switch_states, x
+
+    commands = np.asarray(switching_commands)
+    expected_shape = (2 * N * phases,)
+    if commands.shape != expected_shape:
+        raise ValueError(f"switching_commands must have shape {expected_shape}")
+    if not np.all(np.isin(commands, (-1, 0, 1))):
+        raise ValueError("switching_commands must contain only -1, 0, or +1")
+
+    switch_states = commands.astype(float, copy=True)
+    simulation_time, x = RK4(dxdt, simulation_time, x, dt)
+    outputs = y_out(None, x).reshape(phases, 8).copy()
+    return simulation_time, x.copy(), outputs
+
+
 if __name__ == "__main__":
     t_0 = 0.0
     x_0 = x
 
     # Global simulation parameters
     dt = 1e-6   # simulation timestep
-    fc = 2000  # carrier frequency (Hz)
+    fc = 1000  # carrier frequency (Hz)
     T_MAX = 0.1  # maximum simulation time (s)
-    FiltroPassaBanda120Hz.Ts = dt
+    control_substeps = 50
+    FiltroPassaBanda120Hz.Ts = dt*control_substeps
     circulating_current_filters = [FiltroPassaBanda120Hz() for _ in range(phases)]
 
-    # Internal simulation time
-    _pwm_step = 0
-
-
-    def phase_shift_pwm(m):
+    def phase_shift_pwm(m, sample_time):
         """
         Phase-Shifted Unipolar PWM for a Full-Bridge MMC.
 
@@ -92,6 +178,8 @@ if __name__ == "__main__":
         ----------
         m : ndarray
             Phase modulation indices, shape (phases,).
+        sample_time : float
+            Physical time of the controller sample in seconds.
 
         Returns
         -------
@@ -99,18 +187,13 @@ if __name__ == "__main__":
             Switching states, shape (phases, 2, N).
             Values: -1, 0 or +1.
         """
-        global _pwm_step
-
-        t = _pwm_step * dt
-        _pwm_step += 1
-
         # Upper and lower arm references
         m_upper = (1 - m) / 2
         m_lower = (1 + m) / 2
 
         # Phase-shifted triangular carriers
         phase_shift = 2 * np.pi * np.arange(N) / N
-        phase = 2 * np.pi * fc * t + phase_shift
+        phase = 2 * np.pi * fc * sample_time + phase_shift
 
         carrier = 2 * np.arccos(np.cos(phase)) / np.pi - 1
 
@@ -143,14 +226,17 @@ if __name__ == "__main__":
     progress_interval = max(1, total_steps // 100)
 
     for i in range(total_steps):
-        # Example modulation indices for testing
-        r = 0.7778174593052024
-        m = np.array([r*np.sin(2*np.pi*60*i*dt),
-                      r*np.sin(2*np.pi*60*i*dt - 2*np.pi/3),
-                      r*np.sin(2*np.pi*60*i*dt + 2*np.pi/3)])  # Modulation indices for each phase
-
-        # Get switching states from PWM
-        switch_states = phase_shift_pwm(m).reshape(-1)
+        if i % control_substeps == 0:
+            sample_time = i * dt
+            r = 0.7778174593052024
+            m = np.array(
+                [
+                    r * np.sin(2 * np.pi * 60 * sample_time),
+                    r * np.sin(2 * np.pi * 60 * sample_time - 2 * np.pi / 3),
+                    r * np.sin(2 * np.pi * 60 * sample_time + 2 * np.pi / 3),
+                ]
+            )
+            switch_states = phase_shift_pwm(m, sample_time).reshape(-1)
 
         # Update the state using RK4
         t_i, x_i = RK4(dxdt, t_i, x_i, dt)
@@ -231,5 +317,6 @@ if __name__ == "__main__":
     plt.title("Tensões dos braços inferiores por fase")
     plt.grid(True)
     plt.legend()
+    print(x_i)
 
     plt.show()
