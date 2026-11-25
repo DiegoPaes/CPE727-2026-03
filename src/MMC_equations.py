@@ -76,11 +76,12 @@ def y_out(u, x):
     return y
 
 
-def reset_simulation(time_step=1e-6):
+def reset_simulation(time_step=1e-6, control_substeps=50):
     """Reinitialize the solver state, switching commands, and filters.
 
     Args:
         time_step: Integration period in seconds.
+        control_substeps: Solver steps between controller samples.
 
     Returns:
         A copy of the initial physical state vector.
@@ -89,11 +90,13 @@ def reset_simulation(time_step=1e-6):
 
     if time_step <= 0:
         raise ValueError("time_step must be positive")
+    if not isinstance(control_substeps, (int, np.integer)) or control_substeps <= 0:
+        raise ValueError("control_substeps must be a positive integer")
 
     dt = float(time_step)
     simulation_time = 0.0
     switch_states = np.zeros(2 * N * phases)
-    FiltroPassaBanda120Hz.Ts = dt*control_substeps
+    FiltroPassaBanda120Hz.Ts = dt * control_substeps
     circulating_current_filters = [
         FiltroPassaBanda120Hz() for _ in range(phases)
     ]
@@ -132,29 +135,37 @@ def restore_simulation(snapshot):
     circulating_current_filters = snapshot["filters"].copy()
 
 
-def step_simulation(switching_commands):
+def step_simulation(switching_commands=None, sample_outputs=True):
     """Advance the physical model by one integration period.
 
     Args:
-        switching_commands: Flat vector of -1, 0, or +1 commands, one per
-            submodule.
+        switching_commands: Optional flat vector of -1, 0, or +1 commands,
+            one per submodule. None holds the previously applied command.
+        sample_outputs: Whether to calculate and update measurements after
+            this integration step. Set False on intermediate control substeps.
 
     Returns:
         A tuple containing the updated simulation time, state vector, and
-        phase outputs shaped as (phases, 8).
+        phase outputs shaped as (phases, 8), or None when outputs are not
+        sampled.
     """
     global simulation_time, switch_states, x
 
-    commands = np.asarray(switching_commands)
-    expected_shape = (2 * N * phases,)
-    if commands.shape != expected_shape:
-        raise ValueError(f"switching_commands must have shape {expected_shape}")
-    if not np.all(np.isin(commands, (-1, 0, 1))):
-        raise ValueError("switching_commands must contain only -1, 0, or +1")
+    if switching_commands is not None:
+        commands = np.asarray(switching_commands)
+        expected_shape = (2 * N * phases,)
+        if commands.shape != expected_shape:
+            raise ValueError(
+                f"switching_commands must have shape {expected_shape}"
+            )
+        if not np.all(np.isin(commands, (-1, 0, 1))):
+            raise ValueError("switching_commands must contain only -1, 0, or +1")
+        switch_states = commands.astype(float, copy=True)
 
-    switch_states = commands.astype(float, copy=True)
     simulation_time, x = RK4(dxdt, simulation_time, x, dt)
-    outputs = y_out(None, x).reshape(phases, 8).copy()
+    outputs = None
+    if sample_outputs:
+        outputs = y_out(None, x).reshape(phases, 8).copy()
     return simulation_time, x.copy(), outputs
 
 
@@ -317,6 +328,5 @@ if __name__ == "__main__":
     plt.title("Tensões dos braços inferiores por fase")
     plt.grid(True)
     plt.legend()
-    print(x_i)
 
     plt.show()

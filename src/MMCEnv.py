@@ -96,7 +96,9 @@ class MMCEnv(gym.Env):
         self._current_reference = np.zeros(solver.phases, dtype=float)
         if options is not None and "current_reference" in options:
             self.set_current_reference(options["current_reference"])
-        self._state = solver.reset_simulation(self.time_step)
+        self._state = solver.reset_simulation(
+            self.time_step, self.control_substeps
+        )
         self._solver_snapshot = solver.snapshot_simulation()
         self._outputs = np.zeros((solver.phases, 8), dtype=float)
         self._step_count = 0
@@ -140,9 +142,11 @@ class MMCEnv(gym.Env):
         solver.restore_simulation(self._solver_snapshot)
         switching_commands = np.asarray(action, dtype=np.int64) - 1
         reference = self._current_reference.copy()
-        for _ in range(self.control_substeps):
+        for substep in range(self.control_substeps):
+            commands = switching_commands if substep == 0 else None
             self._simulation_time, self._state, self._outputs = solver.step_simulation(
-                switching_commands
+                commands,
+                sample_outputs=(substep == self.control_substeps - 1),
             )
         self._solver_snapshot = solver.snapshot_simulation()
         self._step_count += 1
