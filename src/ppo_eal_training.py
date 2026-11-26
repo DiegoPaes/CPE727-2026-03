@@ -27,7 +27,7 @@ except ImportError:
 
 ACTOR_DEPTH = 5         # Número de camadas ocultas da rede ator.
 ACTOR_WIDTH = 256       # Neurônios em cada camada oculta do ator.
-ACTOR_LR = 3e-4         # Taxa de aprendizado do otimizador do ator.
+ACTOR_LR = 1e-4         # Taxa de aprendizado do otimizador do ator.
 CRITIC_DEPTH = 3        # Número de camadas ocultas em cada crítico.
 CRITIC_WIDTH = 128      # Neurônios em cada camada oculta dos críticos.
 CRITIC_LR = 1e-3        # Taxa de aprendizado dos otimizadores dos críticos.
@@ -35,15 +35,15 @@ LAMBDA_INIT = 0.0       # Valor inicial dos multiplicadores de Lagrange.
 LAMBDA_LR = 1e-2        # Taxa de aprendizado da atualização dual dos multiplicadores.
 MOMENTUM_KD = 0.1       # Ganho do termo derivativo baseado na variação do custo.
 BETA_PENALTY = 1.0      # Peso da penalidade quadrática exata na perda do ator.
-TOLERANCE_B1 = 0.001    # Custo médio máximo tolerado para ripple de tensão.
-TOLERANCE_B2 = 0.001    # Custo médio máximo tolerado para corrente circulante.
+TOLERANCE_B1 = 0.1      # Custo médio máximo tolerado para ripple de tensão.
+TOLERANCE_B2 = 0.1      # Custo médio máximo tolerado para corrente circulante.
 GAMMA = 0.99            # Fator de desconto das recompensas e custos futuros.
 GAE_LAMBDA = 0.95       # Suavização usada no cálculo das vantagens GAE.
 PPO_CLIP_EPS = 0.2      # Limite de clipping da razão de probabilidades do PPO.
 PPO_EPOCHS = 5          # Passagens de otimização sobre cada rollout coletado.
-MINI_BATCH_SIZE = 100   # Número máximo de transições por mini-batch.
+MINI_BATCH_SIZE = 1000  # Número máximo de transições por mini-batch.
 ROLLOUT_STEPS = 2000    # Transições coletadas antes de cada atualização PPO.
-TOTAL_EPISODES = 500    # Número total de iterações de coleta e atualização.
+TOTAL_EPISODES = 1000    # Número total de iterações de coleta e atualização.
 
 
 class LagrangianMultiplierManager:
@@ -56,6 +56,7 @@ class LagrangianMultiplierManager:
         lr=LAMBDA_LR,
         kd=MOMENTUM_KD,
         tolerances=None,
+        enabled_costs=None,
     ):
         """Initialize dual variables and cost history.
 
@@ -65,6 +66,8 @@ class LagrangianMultiplierManager:
             lr: Dual learning rate.
             kd: Gain applied to the change in empirical cost.
             tolerances: Allowed mean cost for each constraint.
+            enabled_costs: Whether each cost contributes to constrained
+                optimization. Defaults to all costs enabled.
         """
         if not isinstance(num_constraints, int) or num_constraints <= 0:
             raise ValueError("num_constraints must be a positive integer")
@@ -74,14 +77,19 @@ class LagrangianMultiplierManager:
             tolerances = [TOLERANCE_B1, TOLERANCE_B2]
         if len(tolerances) != num_constraints:
             raise ValueError("tolerances must match num_constraints")
+        if enabled_costs is None:
+            enabled_costs = [True] * num_constraints
+        if len(enabled_costs) != num_constraints:
+            raise ValueError("enabled_costs must match num_constraints")
 
         self.num_constraints = num_constraints
+        self.enabled_costs = torch.as_tensor(enabled_costs, dtype=torch.bool)
         self.lr = float(lr)
         self.kd = float(kd)
         self.tolerances = torch.as_tensor(tolerances, dtype=torch.float32)
         self.lambdas = torch.full(
             (num_constraints,), float(init_val), dtype=torch.float32
-        )
+        ) * self.enabled_costs
         self.prev_j_costs = torch.zeros(num_constraints, dtype=torch.float32)
 
     def update(self, current_j_costs):
@@ -103,7 +111,9 @@ class LagrangianMultiplierManager:
 
         change = current_j_costs - self.prev_j_costs
         update = current_j_costs - self.tolerances + self.kd * change
-        self.lambdas = torch.clamp(self.lambdas + self.lr * update, min=0.0)
+        self.lambdas = torch.clamp(
+            self.lambdas + self.lr * update, min=0.0
+        ) * self.enabled_costs
         self.prev_j_costs = current_j_costs.clone()
         return self.lambdas.tolist()
 
@@ -111,18 +121,28 @@ class LagrangianMultiplierManager:
 class PPOEALLoss(nn.Module):
     """Compute the clipped PPO-EAL actor loss for reward and two costs."""
 
-    def __init__(self, clip_eps=PPO_CLIP_EPS, beta=BETA_PENALTY):
+    def __init__(
+        self,
+        clip_eps=PPO_CLIP_EPS,
+        beta=BETA_PENALTY,
+        enabled_costs=(True, True),
+    ):
         """Set policy clipping and exact-penalty strength.
 
         Args:
             clip_eps: PPO probability-ratio clipping threshold.
             beta: Quadratic exact-penalty coefficient.
+            enabled_costs: Whether ripple and circulating-current costs
+                contribute to the actor objective.
         """
         super().__init__()
         if clip_eps < 0 or beta < 0:
             raise ValueError("clip_eps and beta must be non-negative")
+        if len(enabled_costs) != 2:
+            raise ValueError("enabled_costs must contain exactly two values")
         self.clip_eps = float(clip_eps)
         self.beta = float(beta)
+        self.enabled_costs = tuple(bool(value) for value in enabled_costs)
 
     def forward(self, log_probs_new, log_probs_old, advantages, lambdas):
         """Return the minimized actor loss and detached objective metrics.
@@ -157,16 +177,20 @@ class PPOEALLoss(nn.Module):
             ratios.unsqueeze(-1) * cost_advantages,
             clipped_ratios.unsqueeze(-1) * cost_advantages,
         ).mean(dim=0)
+        enabled_mask = torch.as_tensor(
+            self.enabled_costs, dtype=ratios.dtype, device=ratios.device
+        )
+        active_cost_objectives = cost_objectives * enabled_mask
         multiplier_tensor = torch.as_tensor(
             lambdas, dtype=ratios.dtype, device=ratios.device
         ).reshape(-1)
         if multiplier_tensor.shape != (2,):
             raise ValueError("lambdas must contain exactly two values")
 
-        penalties = F.relu(cost_objectives).square()
+        penalties = F.relu(active_cost_objectives).square()
         objective = (
             reward_objective
-            - torch.dot(multiplier_tensor, cost_objectives)
+            - torch.dot(multiplier_tensor, active_cost_objectives)
             - (self.beta / 2.0) * penalties.sum()
         )
         metrics = {
@@ -190,6 +214,7 @@ class PPOEALTrainer:
         critics=None,
         device=None,
         current_reference=None,
+        enabled_costs=(True, True),
     ):
         """Create networks, optimizers, and rollout storage for training.
 
@@ -203,6 +228,8 @@ class PPOEALTrainer:
             device: Torch device name, or ``None`` for automatic selection.
             current_reference: Fixed three-phase reference or a callable
                 ``reference(time)`` returning three instantaneous amperes.
+            enabled_costs: Whether ripple and circulating-current costs
+                constrain training.
         """
         if not isinstance(rollout_steps, int) or rollout_steps <= 0:
             raise ValueError("rollout_steps must be a positive integer")
@@ -246,8 +273,10 @@ class PPOEALTrainer:
                 self.critics.value_circulating_cost,
             )
         ]
-        self.lagrange_manager = LagrangianMultiplierManager()
-        self.eal_loss = PPOEALLoss()
+        self.lagrange_manager = LagrangianMultiplierManager(
+            enabled_costs=enabled_costs
+        )
+        self.eal_loss = PPOEALLoss(enabled_costs=enabled_costs)
         self.buffer = MultiObjectiveRolloutBuffer(
             rollout_steps,
             observation_dim,

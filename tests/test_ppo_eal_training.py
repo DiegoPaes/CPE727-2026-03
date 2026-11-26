@@ -5,10 +5,16 @@ import math
 import sys
 import unittest
 
+import torch
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from MMCEnv import MMCEnv
-from ppo_eal_training import LagrangianMultiplierManager, PPOEALTrainer
+from ppo_eal_training import (
+    LagrangianMultiplierManager,
+    PPOEALLoss,
+    PPOEALTrainer,
+)
 
 
 class PPOEALTrainingTests(unittest.TestCase):
@@ -27,6 +33,36 @@ class PPOEALTrainingTests(unittest.TestCase):
 
         self.assertAlmostEqual(updated[0], 1.13, places=6)
         self.assertAlmostEqual(updated[1], 0.96, places=6)
+
+    def test_disabled_cost_is_excluded_from_dual_and_actor_updates(self):
+        """Keep disabled costs out of the dual and exact-penalty objectives."""
+        manager = LagrangianMultiplierManager(
+            init_val=1.0, lr=0.5, enabled_costs=(False, True)
+        )
+        updated = manager.update([1.0, 0.3])
+
+        self.assertEqual(updated[0], 0.0)
+        self.assertGreater(updated[1], 1.0)
+
+        loss_function = PPOEALLoss(
+            beta=1.0, enabled_costs=(False, True)
+        )
+        log_probabilities = torch.zeros(1)
+        lambdas = [0.0, 0.0]
+        first_loss, _ = loss_function(
+            log_probabilities,
+            log_probabilities,
+            torch.tensor([[0.0, 1.0, 0.0]]),
+            lambdas,
+        )
+        second_loss, _ = loss_function(
+            log_probabilities,
+            log_probabilities,
+            torch.tensor([[0.0, 100.0, 0.0]]),
+            lambdas,
+        )
+
+        self.assertEqual(float(first_loss), float(second_loss))
 
     def test_trainer_accepts_fixed_and_time_dependent_references(self):
         """Store arbitrary three-phase references and evaluate time signals."""

@@ -12,11 +12,32 @@ from src.ppo_eal_training import PPOEALTrainer
 
 REFERENCE_AMPLITUDE = 100.0
 REFERENCE_FREQUENCY = 60.0
-TRAINING_EPISODES = 500
+TRAINING_EPISODES = 1000
 ROLLOUT_STEPS = 2000
 PPO_EPOCHS = 5
-MINI_BATCH_SIZE = 100
+MINI_BATCH_SIZE = 1000
 VALIDATION_DURATION = 0.1
+ENABLE_VOLTAGE_RIPPLE_COST = False
+ENABLE_CIRCULATING_CURRENT_COST = False
+VOLTAGE_RIPPLE_LIMIT = 0.01
+CIRCULATING_CURRENT_LIMIT_PU = 0.05
+
+
+def enabled_costs():
+    """Return the active constraint-cost switches in PPO-EAL cost order."""
+    return (
+        ENABLE_VOLTAGE_RIPPLE_COST,
+        ENABLE_CIRCULATING_CURRENT_COST,
+    )
+
+
+def create_mmc_env(episode_duration=0.1):
+    """Create an MMC environment using the configured physical limits."""
+    return MMCEnv(
+        episode_duration=episode_duration,
+        voltage_ripple_limit=VOLTAGE_RIPPLE_LIMIT,
+        circulating_current_limit_pu=CIRCULATING_CURRENT_LIMIT_PU,
+    )
 
 
 def balanced_three_phase_reference(time):
@@ -63,6 +84,9 @@ def save_trained_network(trainer):
             "previous_costs": trainer.lagrange_manager.prev_j_costs,
             "reference_amplitude": REFERENCE_AMPLITUDE,
             "reference_frequency": REFERENCE_FREQUENCY,
+            "enabled_costs": enabled_costs(),
+            "voltage_ripple_limit": VOLTAGE_RIPPLE_LIMIT,
+            "circulating_current_limit_pu": CIRCULATING_CURRENT_LIMIT_PU,
             "observation_dim": trainer.env.observation_space.shape[0],
             "num_submodules": trainer.env.action_space.nvec.size,
         },
@@ -81,7 +105,7 @@ def validate_saved_actor(model_path):
         Dictionary containing summary validation metrics.
     """
     checkpoint = torch.load(model_path, map_location="cpu", weights_only=False)
-    validation_env = MMCEnv(episode_duration=VALIDATION_DURATION)
+    validation_env = create_mmc_env(episode_duration=VALIDATION_DURATION)
 
     validation_trainer = PPOEALTrainer(
         env=validation_env,
@@ -90,6 +114,7 @@ def validate_saved_actor(model_path):
         minibatch_size=1,
         current_reference=balanced_three_phase_reference,
         device="cpu",
+        enabled_costs=enabled_costs(),
     )
     validation_trainer.actor.load_state_dict(checkpoint["actor"])
     validation_trainer.actor.eval()
@@ -149,7 +174,7 @@ def validate_saved_actor(model_path):
 
 def main():
     """Train the PPO-EAL agent, save it, and validate it from disk."""
-    training_env = MMCEnv()
+    training_env = create_mmc_env()
     trainer = PPOEALTrainer(
         env=training_env,
         rollout_steps=ROLLOUT_STEPS,
@@ -157,6 +182,7 @@ def main():
         minibatch_size=MINI_BATCH_SIZE,
         device=None,
         current_reference=balanced_three_phase_reference,
+        enabled_costs=enabled_costs(),
     )
     history = trainer.train(
         episodes=TRAINING_EPISODES,
