@@ -29,7 +29,9 @@ class PPOEALNetworkTests(unittest.TestCase):
         actor = FlexibleActor(
             environment.num_cells,
             MLPActorBackbone(
-                environment.observation_space.shape[0], hidden_dims=[32, 16]
+                environment.observation_space.shape[0],
+                hidden_dims=[32, 16],
+                activation_fn=torch.nn.ReLU,
             ),
         )
 
@@ -69,7 +71,9 @@ class PPOEALNetworkTests(unittest.TestCase):
 
     def test_critics_return_three_independent_batch_values(self):
         """Check the reward and two cost critics accept MMC observations."""
-        critics = UnifiedCritics(12, hidden_dims=[16, 8])
+        critics = UnifiedCritics(
+            12, hidden_dims=[16, 8], activation_fn=torch.nn.ReLU
+        )
         observations = torch.zeros((4, 12))
 
         values = critics(observations)
@@ -145,7 +149,9 @@ class PPOEALNetworkTests(unittest.TestCase):
         """Normalize each objective independently over the supplied batch."""
         advantages = torch.tensor([[1.0, 2.0, 4.0], [3.0, 6.0, 8.0]])
 
-        normalized = MultiObjectiveRolloutBuffer.normalize_advantages(advantages)
+        normalized = MultiObjectiveRolloutBuffer.normalize_advantages(
+            advantages, epsilon=1e-8
+        )
 
         torch.testing.assert_close(
             normalized.mean(dim=0), torch.zeros(3), atol=1e-6, rtol=0

@@ -76,23 +76,30 @@ def y_out(u, x):
     return y
 
 
-def reset_simulation(time_step=1e-6, control_substeps=50):
+def reset_simulation(time_step=1e-6, control_substeps=50, num_phases=None):
     """Reinitialize the solver state, switching commands, and filters.
 
     Args:
         time_step: Integration period in seconds.
         control_substeps: Solver steps between controller samples.
+        num_phases: Number of phase legs, defaulting to the current setting.
 
     Returns:
         A copy of the initial physical state vector.
     """
     global dt, simulation_time, switch_states, circulating_current_filters, x
+    global phases
 
     if time_step <= 0:
         raise ValueError("time_step must be positive")
     if not isinstance(control_substeps, (int, np.integer)) or control_substeps <= 0:
         raise ValueError("control_substeps must be a positive integer")
+    if num_phases is None:
+        num_phases = phases
+    if not isinstance(num_phases, (int, np.integer)) or num_phases <= 0:
+        raise ValueError("num_phases must be a positive integer")
 
+    phases = int(num_phases)
     dt = float(time_step)
     simulation_time = 0.0
     switch_states = np.zeros(2 * N * phases)
@@ -114,6 +121,7 @@ def snapshot_simulation():
     return {
         "time_step": dt,
         "simulation_time": simulation_time,
+        "num_phases": phases,
         "switch_states": switch_states.copy(),
         "state": x.copy(),
         "filters": circulating_current_filters.copy(),
@@ -127,7 +135,9 @@ def restore_simulation(snapshot):
         snapshot: State returned by :func:`snapshot_simulation`.
     """
     global dt, simulation_time, switch_states, circulating_current_filters, x
+    global phases
 
+    phases = snapshot["num_phases"]
     dt = snapshot["time_step"]
     simulation_time = snapshot["simulation_time"]
     switch_states = snapshot["switch_states"].copy()

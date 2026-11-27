@@ -55,7 +55,7 @@ class BaseActorBackbone(nn.Module, ABC):
 class MLPActorBackbone(BaseActorBackbone):
     """Fully connected actor feature extractor with configurable depth."""
 
-    def __init__(self, input_dim, hidden_dims=None, activation_fn=nn.ReLU):
+    def __init__(self, input_dim, hidden_dims, activation_fn):
         """Create an MLP backbone.
 
         Args:
@@ -64,8 +64,6 @@ class MLPActorBackbone(BaseActorBackbone):
                 observation directly as the latent representation.
             activation_fn: Zero-argument activation module constructor.
         """
-        if hidden_dims is None:
-            hidden_dims = [256, 256, 128]
         if any(not isinstance(width, int) or width <= 0 for width in hidden_dims):
             raise ValueError("hidden_dims must contain positive integers")
         latent_dim = hidden_dims[-1] if hidden_dims else input_dim
@@ -153,7 +151,7 @@ class FlexibleActor(nn.Module):
 class SingleCritic(nn.Module):
     """Scalar value estimator with a configurable MLP architecture."""
 
-    def __init__(self, input_dim, hidden_dims=None, activation_fn=nn.ReLU):
+    def __init__(self, input_dim, hidden_dims, activation_fn):
         """Create a critic network.
 
         Args:
@@ -162,8 +160,6 @@ class SingleCritic(nn.Module):
             activation_fn: Zero-argument activation module constructor.
         """
         super().__init__()
-        if hidden_dims is None:
-            hidden_dims = [256, 256, 128]
         self.input_dim = input_dim
         self.network = _build_mlp(input_dim, hidden_dims, activation_fn, 1)
 
@@ -184,7 +180,7 @@ class SingleCritic(nn.Module):
 class UnifiedCritics(nn.Module):
     """Three independent critics sharing an identical network architecture."""
 
-    def __init__(self, input_dim, hidden_dims=None, activation_fn=nn.ReLU):
+    def __init__(self, input_dim, hidden_dims, activation_fn):
         """Create reward, voltage-ripple, and circulating-current critics.
 
         Args:
@@ -193,8 +189,6 @@ class UnifiedCritics(nn.Module):
             activation_fn: Shared activation module constructor.
         """
         super().__init__()
-        if hidden_dims is None:
-            hidden_dims = [256, 256, 128]
         self.value_reward = SingleCritic(input_dim, hidden_dims, activation_fn)
         self.value_ripple_cost = SingleCritic(
             input_dim, hidden_dims, activation_fn
@@ -223,7 +217,7 @@ class MultiObjectiveRolloutBuffer:
     """Store MMC transitions and calculate reward/cost GAE targets."""
 
     def __init__(
-        self, buffer_size, state_dim, num_submodules, gamma=0.99, gae_lambda=0.95
+        self, buffer_size, state_dim, num_submodules, gamma, gae_lambda
     ):
         """Allocate fixed-size storage for a rollout.
 
@@ -402,7 +396,7 @@ class MultiObjectiveRolloutBuffer:
         return rollout
 
     @staticmethod
-    def normalize_advantages(advantages, epsilon=1e-8):
+    def normalize_advantages(advantages, epsilon):
         """Normalize each objective's advantages across a batch or epoch.
 
         Args:

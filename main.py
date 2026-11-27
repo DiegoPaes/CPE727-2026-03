@@ -1,26 +1,54 @@
-"""Train and validate PPO-EAL control for the three-phase MMC."""
+"""Train and validate PPO-EAL control for the configurable-phase MMC."""
 
 from datetime import datetime
+from functools import partial
 from pathlib import Path
 
 import numpy as np
 import torch
+from torch import nn
 
 from src.MMCEnv import MMCEnv
+from src.ppo_eal_networks import FlexibleActor, MLPActorBackbone
 from src.ppo_eal_training import PPOEALTrainer
 
 
+PROJECT_DIRECTORY = Path(__file__).resolve().parent
 REFERENCE_AMPLITUDE = 100.0
 REFERENCE_FREQUENCY = 60.0
+NUM_PHASES = 1
 TRAINING_EPISODES = 1000
-ROLLOUT_STEPS = 2000
-PPO_EPOCHS = 5
-MINI_BATCH_SIZE = 1000
 VALIDATION_DURATION = 0.1
 ENABLE_VOLTAGE_RIPPLE_COST = False
 ENABLE_CIRCULATING_CURRENT_COST = False
-VOLTAGE_RIPPLE_LIMIT = 0.01
-CIRCULATING_CURRENT_LIMIT_PU = 0.05
+VOLTAGE_RIPPLE_LIMIT = 0.5
+CIRCULATING_CURRENT_LIMIT_PU = 1.0
+PPO_HYPERPARAMETERS = {
+    "actor_depth": 5,
+    "actor_width": 256,
+    "actor_learning_rate": 1e-3,
+    "actor_activation": nn.ReLU,
+    "critic_depth": 3,
+    "critic_width": 256,
+    "critic_learning_rate": 1e-2,
+    "critic_activation": nn.ReLU,
+    "lambda_initial_value": 0.0,
+    "lambda_learning_rate": 1e-2,
+    "lambda_momentum": 0.1,
+    "cost_tolerances": (0.1, 0.1),
+    "beta_penalty": 1.0,
+    "gamma": 0.99,
+    "gae_lambda": 0.95,
+    "ppo_clip_epsilon": 0.2,
+    "advantage_norm_epsilon": 1e-8,
+    "rollout_steps": 800,
+    "ppo_epochs": 10,
+    "minibatch_size": 800,
+}
+CHECKPOINT_INTERVAL = 50
+LOG_INTERVAL = 10
+ROLLOUT_LOG_INTERVAL = 100
+MINIBATCH_LOG_INTERVAL = 10
 
 
 def enabled_costs():
@@ -31,60 +59,78 @@ def enabled_costs():
     )
 
 
-def create_mmc_env(episode_duration=0.1):
+def create_mmc_env(
+    episode_duration=0.1,
+    num_phases=NUM_PHASES,
+    voltage_ripple_limit=VOLTAGE_RIPPLE_LIMIT,
+    circulating_current_limit_pu=CIRCULATING_CURRENT_LIMIT_PU,
+):
     """Create an MMC environment using the configured physical limits."""
     return MMCEnv(
         episode_duration=episode_duration,
-        voltage_ripple_limit=VOLTAGE_RIPPLE_LIMIT,
-        circulating_current_limit_pu=CIRCULATING_CURRENT_LIMIT_PU,
+        num_phases=num_phases,
+        voltage_ripple_limit=voltage_ripple_limit,
+        circulating_current_limit_pu=circulating_current_limit_pu,
     )
 
 
-def balanced_three_phase_reference(time):
-    """Generate a balanced sinusoidal three-phase current reference.
+def balanced_phase_reference(time, num_phases=NUM_PHASES):
+    """Generate balanced sinusoidal current references for all phases.
 
     Args:
         time: Simulation time in seconds.
+        num_phases: Number of phase currents to generate.
 
     Returns:
-        Three instantaneous phase currents in amperes, ordered a, b, c.
+        Instantaneous phase currents in amperes, ordered by phase index.
     """
     angular_frequency = 2 * np.pi * REFERENCE_FREQUENCY
-    phase_a = REFERENCE_AMPLITUDE * np.sin(angular_frequency * time)
-    phase_b = REFERENCE_AMPLITUDE * np.sin(
-        angular_frequency * time - 2 * np.pi / 3
+    phase_angles = -2 * np.pi * np.arange(num_phases) / num_phases
+    return REFERENCE_AMPLITUDE * np.sin(
+        angular_frequency * time + phase_angles
     )
-    phase_c = REFERENCE_AMPLITUDE * np.sin(
-        angular_frequency * time + 2 * np.pi / 3
-    )
-    return [phase_a, phase_b, phase_c]
 
 
-def save_trained_network(trainer):
+def save_trained_network(trainer, completed_iterations):
     """Save the trained actor, critics, and training configuration.
 
     Args:
         trainer: PPO-EAL trainer containing the trained networks.
+        completed_iterations: Number of PPO training iterations completed.
 
     Returns:
-        Path to the timestamped model file.
+        Path to the phase-tagged timestamped model file.
     """
-    models_directory = Path("models")
+    models_directory = PROJECT_DIRECTORY / "models"
     models_directory.mkdir(parents=True, exist_ok=True)
     timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-    model_path = models_directory / f"ppo_eal_mmc_{timestamp}.pt"
+    num_phases = trainer.env.num_phases
+    phase_label = {
+        1: "monofasico",
+        3: "trifasico",
+    }.get(num_phases, f"{num_phases}fases")
+    model_path = models_directory / (
+        f"ppo_eal_mmc_{phase_label}_{timestamp}.pt"
+    )
 
     torch.save(
         {
             "timestamp": timestamp,
+            "episode": completed_iterations,
             "actor": trainer.actor.state_dict(),
             "critics": trainer.critics.state_dict(),
+            "ppo_hyperparameters": trainer.hyperparameters,
             "actor_optimizer": trainer.actor_optimizer.state_dict(),
+            "critic_optimizers": [
+                optimizer.state_dict()
+                for optimizer in trainer.critic_optimizers
+            ],
             "lambdas": trainer.lagrange_manager.lambdas,
             "previous_costs": trainer.lagrange_manager.prev_j_costs,
             "reference_amplitude": REFERENCE_AMPLITUDE,
             "reference_frequency": REFERENCE_FREQUENCY,
-            "enabled_costs": enabled_costs(),
+            "num_phases": trainer.env.num_phases,
+            "enabled_costs": trainer.enabled_costs,
             "voltage_ripple_limit": VOLTAGE_RIPPLE_LIMIT,
             "circulating_current_limit_pu": CIRCULATING_CURRENT_LIMIT_PU,
             "observation_dim": trainer.env.observation_space.shape[0],
@@ -105,22 +151,36 @@ def validate_saved_actor(model_path):
         Dictionary containing summary validation metrics.
     """
     checkpoint = torch.load(model_path, map_location="cpu", weights_only=False)
-    validation_env = create_mmc_env(episode_duration=VALIDATION_DURATION)
-
-    validation_trainer = PPOEALTrainer(
-        env=validation_env,
-        rollout_steps=1,
-        ppo_epochs=1,
-        minibatch_size=1,
-        current_reference=balanced_three_phase_reference,
-        device="cpu",
-        enabled_costs=enabled_costs(),
+    num_phases = checkpoint.get("num_phases", NUM_PHASES)
+    validation_env = create_mmc_env(
+        episode_duration=VALIDATION_DURATION,
+        num_phases=num_phases,
+        voltage_ripple_limit=checkpoint.get(
+            "voltage_ripple_limit", VOLTAGE_RIPPLE_LIMIT
+        ),
+        circulating_current_limit_pu=checkpoint.get(
+            "circulating_current_limit_pu", CIRCULATING_CURRENT_LIMIT_PU
+        ),
     )
-    validation_trainer.actor.load_state_dict(checkpoint["actor"])
-    validation_trainer.actor.eval()
+    reference = partial(balanced_phase_reference, num_phases=num_phases)
+
+    hyperparameters = checkpoint.get(
+        "ppo_hyperparameters", PPO_HYPERPARAMETERS
+    )
+    actor = FlexibleActor(
+        validation_env.action_space.nvec.size,
+        MLPActorBackbone(
+            validation_env.observation_space.shape[0],
+            hidden_dims=[hyperparameters["actor_width"]]
+            * hyperparameters["actor_depth"],
+            activation_fn=hyperparameters["actor_activation"],
+        ),
+    )
+    actor.load_state_dict(checkpoint["actor"])
+    actor.eval()
 
     observation, _ = validation_env.reset(
-        options={"current_reference": balanced_three_phase_reference(0.0)}
+        options={"current_reference": reference(0.0)}
     )
     rewards = []
     voltage_costs = []
@@ -133,12 +193,12 @@ def validate_saved_actor(model_path):
             state = torch.as_tensor(
                 observation, dtype=torch.float32, device="cpu"
             )
-            action, _, _ = validation_trainer.actor.get_action_and_value(state)
+            action, _, _ = actor.get_action_and_value(state)
             action_array = action.detach().cpu().numpy()
 
             simulation_time = validation_env._simulation_time
             validation_env.set_current_reference(
-                balanced_three_phase_reference(simulation_time)
+                reference(simulation_time)
             )
             observation, reward, terminated, truncated, info = validation_env.step(
                 action_array
@@ -174,26 +234,27 @@ def validate_saved_actor(model_path):
 
 def main():
     """Train the PPO-EAL agent, save it, and validate it from disk."""
-    training_env = create_mmc_env()
+    training_env = create_mmc_env(num_phases=NUM_PHASES)
+    reference = partial(balanced_phase_reference, num_phases=NUM_PHASES)
     trainer = PPOEALTrainer(
         env=training_env,
-        rollout_steps=ROLLOUT_STEPS,
-        ppo_epochs=PPO_EPOCHS,
-        minibatch_size=MINI_BATCH_SIZE,
+        hyperparameters=PPO_HYPERPARAMETERS,
         device=None,
-        current_reference=balanced_three_phase_reference,
+        current_reference=reference,
         enabled_costs=enabled_costs(),
     )
     history = trainer.train(
         episodes=TRAINING_EPISODES,
-        checkpoint_dir="checkpoints",
-        checkpoint_interval=50,
-        log_interval=10,
-        rollout_log_interval=100,
-        minibatch_log_interval=10,
+        checkpoint_dir=PROJECT_DIRECTORY / "checkpoints",
+        checkpoint_interval=CHECKPOINT_INTERVAL,
+        log_interval=LOG_INTERVAL,
+        rollout_log_interval=ROLLOUT_LOG_INTERVAL,
+        minibatch_log_interval=MINIBATCH_LOG_INTERVAL,
     )
 
-    model_path = save_trained_network(trainer)
+    model_path = save_trained_network(
+        trainer, completed_iterations=len(history)
+    )
     print(f"Rede treinada salva em: {model_path}")
 
     summary = validate_saved_actor(model_path)

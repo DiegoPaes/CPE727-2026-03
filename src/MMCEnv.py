@@ -1,4 +1,4 @@
-"""Gymnasium interface for the three-phase full-bridge MMC model."""
+"""Gymnasium interface for the configurable-phase full-bridge MMC model."""
 
 import gymnasium as gym
 import numpy as np
@@ -19,7 +19,8 @@ class MMCEnv(gym.Env):
         episode_duration: Maximum simulated time per episode in seconds.
         current_base: Current base used to normalize observations and reward.
         current_reference: Initial instantaneous phase-current references in
-            amperes, ordered as phases a, b, and c.
+            amperes, ordered by phase index.
+        num_phases: Number of phase legs in the MMC model.
         voltage_ripple_limit: Maximum allowed relative capacitor voltage
             deviation from the nominal voltage.
         circulating_current_limit_pu: Maximum allowed absolute filtered
@@ -38,6 +39,7 @@ class MMCEnv(gym.Env):
         voltage_ripple_limit=0.01,
         circulating_current_limit_pu=0.05,
         current_reference=None,
+        num_phases=3,
     ):
         """Initialize action/observation spaces and episode parameters."""
         super().__init__()
@@ -45,6 +47,8 @@ class MMCEnv(gym.Env):
             raise ValueError("time_step, episode_duration, and current_base must be positive")
         if not isinstance(control_substeps, (int, np.integer)) or control_substeps <= 0:
             raise ValueError("control_substeps must be a positive integer")
+        if not isinstance(num_phases, (int, np.integer)) or num_phases <= 0:
+            raise ValueError("num_phases must be a positive integer")
         if voltage_ripple_limit < 0 or circulating_current_limit_pu < 0:
             raise ValueError("Safety limits must be non-negative")
 
@@ -53,12 +57,13 @@ class MMCEnv(gym.Env):
         self.control_interval = self.time_step * self.control_substeps
         self.episode_duration = float(episode_duration)
         self.current_base = float(current_base)
+        self.num_phases = int(num_phases)
         self.voltage_ripple_limit = float(voltage_ripple_limit)
         self.circulating_current_limit_pu = float(circulating_current_limit_pu)
-        self._current_reference = np.zeros(solver.phases, dtype=float)
+        self._current_reference = np.zeros(self.num_phases, dtype=float)
         if current_reference is not None:
             self.set_current_reference(current_reference)
-        self.num_cells = 2 * solver.N * solver.phases
+        self.num_cells = 2 * solver.N * self.num_phases
         self.episode_steps = max(
             1,
             int(
@@ -73,14 +78,14 @@ class MMCEnv(gym.Env):
         self.observation_space = spaces.Box(
             low=-np.inf,
             high=np.inf,
-            shape=(9 + self.num_cells,),
+            shape=(3 * self.num_phases + self.num_cells,),
             dtype=np.float32,
         )
         self._step_count = 0
         self._simulation_time = 0.0
         self._state = None
         self._solver_snapshot = None
-        self._outputs = np.zeros((solver.phases, 8), dtype=float)
+        self._outputs = np.zeros((self.num_phases, 8), dtype=float)
 
     def reset(self, *, seed=None, options=None):
         """Reset the physical solver and return the initial observation.
@@ -93,33 +98,35 @@ class MMCEnv(gym.Env):
             Initial observation and reset information.
         """
         super().reset(seed=seed)
-        self._current_reference = np.zeros(solver.phases, dtype=float)
+        self._current_reference = np.zeros(self.num_phases, dtype=float)
         if options is not None and "current_reference" in options:
             self.set_current_reference(options["current_reference"])
         self._state = solver.reset_simulation(
-            self.time_step, self.control_substeps
+            self.time_step,
+            self.control_substeps,
+            num_phases=self.num_phases,
         )
         self._solver_snapshot = solver.snapshot_simulation()
-        self._outputs = np.zeros((solver.phases, 8), dtype=float)
+        self._outputs = np.zeros((self.num_phases, 8), dtype=float)
         self._step_count = 0
         self._simulation_time = 0.0
         observation = self._get_observation()
         return observation, {"time": self._simulation_time}
 
     def set_current_reference(self, reference):
-        """Set the instantaneous three-phase current reference in amperes.
+        """Set the instantaneous phase-current reference in amperes.
 
         Call this before ``step()`` to supply the reference for that control
         step. Use ``reset(options={"current_reference": ...})`` to initialize
         an episode with a nonzero reference.
 
         Args:
-            reference: Finite vector of phase references ordered as a, b, c.
+            reference: Finite vector with one current reference per phase.
         """
         reference = np.asarray(reference, dtype=float)
-        if reference.shape != (solver.phases,):
+        if reference.shape != (self.num_phases,):
             raise ValueError(
-                f"reference must have shape ({solver.phases},)"
+            f"reference must have shape ({self.num_phases},)"
             )
         if not np.all(np.isfinite(reference)):
             raise ValueError("reference values must be finite")

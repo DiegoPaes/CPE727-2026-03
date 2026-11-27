@@ -8,7 +8,6 @@ from torch import nn
 from torch.nn import functional as F
 
 try:
-    from .MMCEnv import MMCEnv
     from .ppo_eal_networks import (
         FlexibleActor,
         MLPActorBackbone,
@@ -16,7 +15,6 @@ try:
         UnifiedCritics,
     )
 except ImportError:
-    from MMCEnv import MMCEnv
     from ppo_eal_networks import (
         FlexibleActor,
         MLPActorBackbone,
@@ -25,38 +23,17 @@ except ImportError:
     )
 
 
-ACTOR_DEPTH = 5         # Número de camadas ocultas da rede ator.
-ACTOR_WIDTH = 256       # Neurônios em cada camada oculta do ator.
-ACTOR_LR = 1e-4         # Taxa de aprendizado do otimizador do ator.
-CRITIC_DEPTH = 3        # Número de camadas ocultas em cada crítico.
-CRITIC_WIDTH = 128      # Neurônios em cada camada oculta dos críticos.
-CRITIC_LR = 1e-3        # Taxa de aprendizado dos otimizadores dos críticos.
-LAMBDA_INIT = 0.0       # Valor inicial dos multiplicadores de Lagrange.
-LAMBDA_LR = 1e-2        # Taxa de aprendizado da atualização dual dos multiplicadores.
-MOMENTUM_KD = 0.1       # Ganho do termo derivativo baseado na variação do custo.
-BETA_PENALTY = 1.0      # Peso da penalidade quadrática exata na perda do ator.
-TOLERANCE_B1 = 0.1      # Custo médio máximo tolerado para ripple de tensão.
-TOLERANCE_B2 = 0.1      # Custo médio máximo tolerado para corrente circulante.
-GAMMA = 0.99            # Fator de desconto das recompensas e custos futuros.
-GAE_LAMBDA = 0.95       # Suavização usada no cálculo das vantagens GAE.
-PPO_CLIP_EPS = 0.2      # Limite de clipping da razão de probabilidades do PPO.
-PPO_EPOCHS = 5          # Passagens de otimização sobre cada rollout coletado.
-MINI_BATCH_SIZE = 1000  # Número máximo de transições por mini-batch.
-ROLLOUT_STEPS = 2000    # Transições coletadas antes de cada atualização PPO.
-TOTAL_EPISODES = 1000    # Número total de iterações de coleta e atualização.
-
-
 class LagrangianMultiplierManager:
     """Update nonnegative constraint multipliers with derivative momentum."""
 
     def __init__(
         self,
-        num_constraints=2,
-        init_val=LAMBDA_INIT,
-        lr=LAMBDA_LR,
-        kd=MOMENTUM_KD,
-        tolerances=None,
-        enabled_costs=None,
+        num_constraints,
+        init_val,
+        lr,
+        kd,
+        tolerances,
+        enabled_costs,
     ):
         """Initialize dual variables and cost history.
 
@@ -73,12 +50,8 @@ class LagrangianMultiplierManager:
             raise ValueError("num_constraints must be a positive integer")
         if lr < 0 or kd < 0:
             raise ValueError("lr and kd must be non-negative")
-        if tolerances is None:
-            tolerances = [TOLERANCE_B1, TOLERANCE_B2]
         if len(tolerances) != num_constraints:
             raise ValueError("tolerances must match num_constraints")
-        if enabled_costs is None:
-            enabled_costs = [True] * num_constraints
         if len(enabled_costs) != num_constraints:
             raise ValueError("enabled_costs must match num_constraints")
 
@@ -123,9 +96,9 @@ class PPOEALLoss(nn.Module):
 
     def __init__(
         self,
-        clip_eps=PPO_CLIP_EPS,
-        beta=BETA_PENALTY,
-        enabled_costs=(True, True),
+        clip_eps,
+        beta,
+        enabled_costs,
     ):
         """Set policy clipping and exact-penalty strength.
 
@@ -206,31 +179,60 @@ class PPOEALTrainer:
 
     def __init__(
         self,
-        env=None,
-        rollout_steps=ROLLOUT_STEPS,
-        ppo_epochs=PPO_EPOCHS,
-        minibatch_size=MINI_BATCH_SIZE,
+        env,
+        hyperparameters,
+        enabled_costs,
         actor=None,
         critics=None,
         device=None,
         current_reference=None,
-        enabled_costs=(True, True),
     ):
         """Create networks, optimizers, and rollout storage for training.
 
         Args:
-            env: Gymnasium-compatible MMC environment, or ``None`` for MMCEnv.
-            rollout_steps: Number of transitions collected per policy update.
-            ppo_epochs: Number of optimization passes over each rollout.
-            minibatch_size: Maximum transitions in a PPO mini-batch.
+            env: Configured Gymnasium-compatible MMC environment.
+            hyperparameters: PPO/network settings defined by the application.
+            enabled_costs: Whether the two safety costs constrain training.
             actor: Optional actor instance, useful for custom architectures.
             critics: Optional UnifiedCritics instance.
             device: Torch device name, or ``None`` for automatic selection.
-            current_reference: Fixed three-phase reference or a callable
-                ``reference(time)`` returning three instantaneous amperes.
-            enabled_costs: Whether ripple and circulating-current costs
-                constrain training.
+            current_reference: Fixed phase-current reference or a callable
+                ``reference(time)`` returning one current per phase.
         """
+        required_hyperparameters = {
+            "actor_depth",
+            "actor_width",
+            "actor_learning_rate",
+            "actor_activation",
+            "critic_depth",
+            "critic_width",
+            "critic_learning_rate",
+            "critic_activation",
+            "lambda_initial_value",
+            "lambda_learning_rate",
+            "lambda_momentum",
+            "cost_tolerances",
+            "beta_penalty",
+            "gamma",
+            "gae_lambda",
+            "ppo_clip_epsilon",
+            "advantage_norm_epsilon",
+            "rollout_steps",
+            "ppo_epochs",
+            "minibatch_size",
+        }
+        missing_hyperparameters = required_hyperparameters - set(
+            hyperparameters
+        )
+        if missing_hyperparameters:
+            raise ValueError(
+                "Missing PPO hyperparameters: "
+                + ", ".join(sorted(missing_hyperparameters))
+            )
+
+        rollout_steps = hyperparameters["rollout_steps"]
+        ppo_epochs = hyperparameters["ppo_epochs"]
+        minibatch_size = hyperparameters["minibatch_size"]
         if not isinstance(rollout_steps, int) or rollout_steps <= 0:
             raise ValueError("rollout_steps must be a positive integer")
         if not isinstance(ppo_epochs, int) or ppo_epochs <= 0:
@@ -238,7 +240,10 @@ class PPOEALTrainer:
         if not isinstance(minibatch_size, int) or minibatch_size <= 0:
             raise ValueError("minibatch_size must be a positive integer")
 
-        self.env = env if env is not None else MMCEnv()
+        self.env = env
+        self.num_phases = getattr(self.env, "num_phases", 3)
+        self.hyperparameters = dict(hyperparameters)
+        self.enabled_costs = tuple(enabled_costs)
         self.rollout_steps = rollout_steps
         self.ppo_epochs = ppo_epochs
         self.minibatch_size = minibatch_size
@@ -249,24 +254,35 @@ class PPOEALTrainer:
         )
         observation_dim = self.env.observation_space.shape[0]
         num_submodules = self.env.action_space.nvec.size
-        self.actor = actor or FlexibleActor(
+        self.actor = actor if actor is not None else FlexibleActor(
             num_submodules,
             MLPActorBackbone(
                 observation_dim,
-                hidden_dims=[ACTOR_WIDTH] * ACTOR_DEPTH,
+                hidden_dims=[
+                    hyperparameters["actor_width"]
+                ] * hyperparameters["actor_depth"],
+                activation_fn=hyperparameters["actor_activation"],
             ),
         )
-        self.critics = critics or UnifiedCritics(
-            observation_dim, hidden_dims=[CRITIC_WIDTH] * CRITIC_DEPTH
+        self.critics = critics if critics is not None else UnifiedCritics(
+            observation_dim,
+            hidden_dims=[
+                hyperparameters["critic_width"]
+            ] * hyperparameters["critic_depth"],
+            activation_fn=hyperparameters["critic_activation"],
         )
         self.actor.to(self.device)
         self.critics.to(self.device)
 
         self.actor_optimizer = torch.optim.Adam(
-            self.actor.parameters(), lr=ACTOR_LR
+            self.actor.parameters(),
+            lr=hyperparameters["actor_learning_rate"],
         )
         self.critic_optimizers = [
-            torch.optim.Adam(critic.parameters(), lr=CRITIC_LR)
+            torch.optim.Adam(
+                critic.parameters(),
+                lr=hyperparameters["critic_learning_rate"],
+            )
             for critic in (
                 self.critics.value_reward,
                 self.critics.value_ripple_cost,
@@ -274,15 +290,24 @@ class PPOEALTrainer:
             )
         ]
         self.lagrange_manager = LagrangianMultiplierManager(
-            enabled_costs=enabled_costs
+            num_constraints=len(enabled_costs),
+            init_val=hyperparameters["lambda_initial_value"],
+            lr=hyperparameters["lambda_learning_rate"],
+            kd=hyperparameters["lambda_momentum"],
+            tolerances=hyperparameters["cost_tolerances"],
+            enabled_costs=enabled_costs,
         )
-        self.eal_loss = PPOEALLoss(enabled_costs=enabled_costs)
+        self.eal_loss = PPOEALLoss(
+            clip_eps=hyperparameters["ppo_clip_epsilon"],
+            beta=hyperparameters["beta_penalty"],
+            enabled_costs=enabled_costs,
+        )
         self.buffer = MultiObjectiveRolloutBuffer(
             rollout_steps,
             observation_dim,
             num_submodules,
-            gamma=GAMMA,
-            gae_lambda=GAE_LAMBDA,
+            gamma=hyperparameters["gamma"],
+            gae_lambda=hyperparameters["gae_lambda"],
         )
         self.current_reference = None
         self.set_current_reference(current_reference)
@@ -290,11 +315,11 @@ class PPOEALTrainer:
         self._reference_time = 0.0
 
     def set_current_reference(self, reference):
-        """Configure a fixed or time-dependent three-phase current reference.
+        """Configure a fixed or time-dependent phase-current reference.
 
         Args:
-            reference: Finite vector of three amperes, or a callable receiving
-                the simulation time in seconds and returning such a vector.
+            reference: Finite vector of phase currents, or a callable receiving
+                simulation time in seconds and returning such a vector.
                 ``None`` means zero current.
 
         Returns:
@@ -302,23 +327,27 @@ class PPOEALTrainer:
         """
         if reference is not None and not callable(reference):
             reference_array = np.asarray(reference, dtype=float)
-            if reference_array.shape != (3,):
-                raise ValueError("reference must have shape (3,) or be callable")
+            if reference_array.shape != (self.num_phases,):
+                raise ValueError(
+                    f"reference must have shape ({self.num_phases},) or be callable"
+                )
             if not np.all(np.isfinite(reference_array)):
                 raise ValueError("reference values must be finite")
         self.current_reference = reference
         return reference
 
     def _reference_at(self, time):
-        """Return the instantaneous three-phase reference for a given time."""
+        """Return the instantaneous phase-current reference at a time."""
         if self.current_reference is None:
-            return np.zeros(3, dtype=float)
+            return np.zeros(self.num_phases, dtype=float)
         if callable(self.current_reference):
             reference = np.asarray(
                 self.current_reference(float(time)), dtype=float
             )
-            if reference.shape != (3,):
-                raise ValueError("reference(time) must return shape (3,)")
+            if reference.shape != (self.num_phases,):
+                raise ValueError(
+                    f"reference(time) must return shape ({self.num_phases},)"
+                )
             if not np.all(np.isfinite(reference)):
                 raise ValueError("reference(time) must contain finite values")
             return reference
@@ -343,10 +372,10 @@ class PPOEALTrainer:
 
     def train_iteration(
         self,
+        rollout_log_interval,
+        minibatch_log_interval,
         episode=None,
         total_episodes=None,
-        rollout_log_interval=100,
-        minibatch_log_interval=10,
     ):
         """Collect one rollout, update dual variables, then optimize networks.
 
@@ -500,12 +529,12 @@ class PPOEALTrainer:
 
     def train(
         self,
-        episodes=TOTAL_EPISODES,
-        checkpoint_dir="checkpoints",
-        checkpoint_interval=50,
-        log_interval=10,
-        rollout_log_interval=100,
-        minibatch_log_interval=10,
+        episodes,
+        checkpoint_dir,
+        checkpoint_interval,
+        log_interval,
+        rollout_log_interval,
+        minibatch_log_interval,
     ):
         """Run PPO-EAL updates and periodically persist training checkpoints.
 
@@ -568,6 +597,11 @@ class PPOEALTrainer:
         torch.save(
             {
                 "episode": episode,
+                "num_phases": self.num_phases,
+                "observation_dim": self.env.observation_space.shape[0],
+                "num_submodules": self.env.action_space.nvec.size,
+                "ppo_hyperparameters": self.hyperparameters,
+                "enabled_costs": self.enabled_costs,
                 "actor": self.actor.state_dict(),
                 "critics": self.critics.state_dict(),
                 "actor_optimizer": self.actor_optimizer.state_dict(),
@@ -583,44 +617,50 @@ class PPOEALTrainer:
 
 
 def train_ppo_eal_mmc(
-    env=None,
-    total_episodes=TOTAL_EPISODES,
-    rollout_steps=ROLLOUT_STEPS,
-    ppo_epochs=PPO_EPOCHS,
-    minibatch_size=MINI_BATCH_SIZE,
-    checkpoint_dir="checkpoints",
-    device=None,
-    current_reference=None,
+    env,
+    hyperparameters,
+    enabled_costs,
+    total_episodes,
+    checkpoint_dir,
+    checkpoint_interval,
+    log_interval,
+    rollout_log_interval,
+    minibatch_log_interval,
+    device,
+    current_reference,
 ):
     """Build and run the default PPO-EAL trainer for MMC control.
 
     Args:
-        env: Optional Gymnasium-compatible environment.
+        env: Configured Gymnasium-compatible environment.
+        hyperparameters: PPO/network settings defined by the application.
+        enabled_costs: Whether the two safety costs constrain training.
         total_episodes: Number of rollout and optimization iterations.
-        rollout_steps: Transitions collected per iteration.
-        ppo_epochs: Optimization passes over each rollout.
-        minibatch_size: Maximum transitions per mini-batch.
         checkpoint_dir: Checkpoint destination, or ``None`` to disable saving.
+        checkpoint_interval: Save frequency in training iterations.
+        log_interval: Episode-metric logging frequency.
+        rollout_log_interval: Rollout transition logging frequency.
+        minibatch_log_interval: Mini-batch logging frequency.
         device: Torch device name, or ``None`` for automatic selection.
-        current_reference: Fixed three-phase reference or a callable
-            ``reference(time)`` returning three instantaneous amperes.
+        current_reference: Fixed phase-current reference or a callable
+            ``reference(time)`` returning one current per phase.
 
     Returns:
         Trainer instance and its per-iteration metrics history.
     """
     trainer = PPOEALTrainer(
         env=env,
-        rollout_steps=rollout_steps,
-        ppo_epochs=ppo_epochs,
-        minibatch_size=minibatch_size,
+        hyperparameters=hyperparameters,
+        enabled_costs=enabled_costs,
         device=device,
         current_reference=current_reference,
     )
     history = trainer.train(
-        episodes=total_episodes, checkpoint_dir=checkpoint_dir
+        episodes=total_episodes,
+        checkpoint_dir=checkpoint_dir,
+        checkpoint_interval=checkpoint_interval,
+        log_interval=log_interval,
+        rollout_log_interval=rollout_log_interval,
+        minibatch_log_interval=minibatch_log_interval,
     )
     return trainer, history
-
-
-if __name__ == "__main__":
-    train_ppo_eal_mmc()
