@@ -20,6 +20,8 @@ class MMCEnv(gym.Env):
         current_base: Current base used to normalize observations and reward.
         current_reference: Initial instantaneous phase-current references in
             amperes, ordered by phase index.
+        include_current_reference_in_observation: Whether to include the
+            reference itself in the observation, in addition to tracking error.
         num_phases: Number of phase legs in the MMC model.
         voltage_ripple_limit: Maximum allowed relative capacitor voltage
             deviation from the nominal voltage.
@@ -35,10 +37,19 @@ class MMCEnv(gym.Env):
         time_step=1e-6,
         control_substeps=50,
         episode_duration=0.1,
+        num_submodules_per_arm=10,
+        dc_link_voltage=8e3,
+        capacitance=1e2,
+        arm_resistance=0.01,
+        arm_inductance=1e-6,
+        filter_resistance=20.0,
+        filter_inductance=20.0e-3,
         current_base=325.0,
+        voltage_base=None,
         voltage_ripple_limit=0.01,
         circulating_current_limit_pu=0.05,
         current_reference=None,
+        include_current_reference_in_observation=True,
         num_phases=3,
     ):
         """Initialize action/observation spaces and episode parameters."""
@@ -57,13 +68,45 @@ class MMCEnv(gym.Env):
         self.control_interval = self.time_step * self.control_substeps
         self.episode_duration = float(episode_duration)
         self.current_base = float(current_base)
+        self.num_submodules_per_arm = int(num_submodules_per_arm)
+        self.dc_link_voltage = float(dc_link_voltage)
+        self.capacitance = float(capacitance)
+        self.arm_resistance = float(arm_resistance)
+        self.arm_inductance = float(arm_inductance)
+        self.filter_resistance = float(filter_resistance)
+        self.filter_inductance = float(filter_inductance)
+        self.voltage_base = (
+            float(dc_link_voltage / num_submodules_per_arm)
+            if voltage_base is None
+            else float(voltage_base)
+        )
         self.num_phases = int(num_phases)
+        if not isinstance(
+            include_current_reference_in_observation, (bool, np.bool_)
+        ):
+            raise ValueError(
+                "include_current_reference_in_observation must be a boolean"
+            )
+        self.include_current_reference_in_observation = bool(
+            include_current_reference_in_observation
+        )
         self.voltage_ripple_limit = float(voltage_ripple_limit)
         self.circulating_current_limit_pu = float(circulating_current_limit_pu)
         self._current_reference = np.zeros(self.num_phases, dtype=float)
         if current_reference is not None:
             self.set_current_reference(current_reference)
-        self.num_cells = 2 * solver.N * self.num_phases
+        if (
+            self.num_submodules_per_arm <= 0
+            or self.dc_link_voltage <= 0
+            or self.capacitance <= 0
+            or self.arm_resistance < 0
+            or self.arm_inductance <= 0
+            or self.filter_resistance < 0
+            or self.filter_inductance <= 0
+            or self.voltage_base <= 0
+        ):
+            raise ValueError("Electrical parameters are outside physical bounds")
+        self.num_cells = 2 * self.num_submodules_per_arm * self.num_phases
         self.episode_steps = max(
             1,
             int(
@@ -75,10 +118,15 @@ class MMCEnv(gym.Env):
             ),
         )
         self.action_space = spaces.MultiDiscrete([3] * self.num_cells)
+        observation_components = (
+            3 if self.include_current_reference_in_observation else 2
+        )
         self.observation_space = spaces.Box(
             low=-np.inf,
             high=np.inf,
-            shape=(3 * self.num_phases + self.num_cells,),
+            shape=(
+                observation_components * self.num_phases + self.num_cells,
+            ),
             dtype=np.float32,
         )
         self._step_count = 0
@@ -105,6 +153,13 @@ class MMCEnv(gym.Env):
             self.time_step,
             self.control_substeps,
             num_phases=self.num_phases,
+            dc_link_voltage=self.dc_link_voltage,
+            capacitance=self.capacitance,
+            arm_resistance=self.arm_resistance,
+            arm_inductance=self.arm_inductance,
+            filter_resistance=self.filter_resistance,
+            filter_inductance=self.filter_inductance,
+            submodules_per_arm=self.num_submodules_per_arm,
         )
         self._solver_snapshot = solver.snapshot_simulation()
         self._outputs = np.zeros((self.num_phases, 8), dtype=float)
@@ -164,7 +219,10 @@ class MMCEnv(gym.Env):
 
         capacitor_voltages = self._state[:self.num_cells]
         voltage_ripple = float(
-            np.max(np.abs(capacitor_voltages - solver.Vc0) / solver.Vc0)
+            np.max(
+                np.abs(capacitor_voltages - self.voltage_base)
+                / self.voltage_base
+            )
         )
         max_circulating_current_2h = float(
             np.max(np.abs(self._outputs[:, 7]))
@@ -208,12 +266,13 @@ class MMCEnv(gym.Env):
         normalized_error = tracking_error / self.current_base
         normalized_reference = reference / self.current_base
         normalized_circulating_current = self._outputs[:, 7] / self.current_base
-        normalized_capacitor_voltages = self._state[:self.num_cells] / solver.Vc0
-        return np.concatenate(
-            (
-                normalized_error,
-                normalized_reference,
-                normalized_circulating_current,
-                normalized_capacitor_voltages,
-            )
-        ).astype(np.float32)
+        normalized_capacitor_voltages = (
+            self._state[:self.num_cells] / self.voltage_base
+        )
+        observation_components = [normalized_error]
+        if self.include_current_reference_in_observation:
+            observation_components.append(normalized_reference)
+        observation_components.extend(
+            (normalized_circulating_current, normalized_capacitor_voltages)
+        )
+        return np.concatenate(observation_components).astype(np.float32)

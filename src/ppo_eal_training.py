@@ -313,14 +313,17 @@ class PPOEALTrainer:
         self.set_current_reference(current_reference)
         self.observation = None
         self._reference_time = 0.0
+        self._environment_episode_count = 0
 
     def set_current_reference(self, reference):
         """Configure a fixed or time-dependent phase-current reference.
 
         Args:
             reference: Finite vector of phase currents, or a callable receiving
-                simulation time in seconds and returning such a vector.
-                ``None`` means zero current.
+                simulation time in seconds and returning such a vector. A
+                callable may implement ``reset_episode()`` to update its
+                parameters at each environment reset. ``None`` means zero
+                current.
 
         Returns:
             The configured reference value or callable.
@@ -355,6 +358,22 @@ class PPOEALTrainer:
 
     def _reset_environment(self):
         """Reset the environment and install the reference for time zero."""
+        self._environment_episode_count += 1
+        reference_parameters = None
+        if callable(self.current_reference) and hasattr(
+            self.current_reference, "reset_episode"
+        ):
+            reference_parameters = self.current_reference.reset_episode()
+        if reference_parameters is not None:
+            print(
+                f"Episódio de simulação {self._environment_episode_count} | "
+                f"Amplitude sorteada: "
+                f"{reference_parameters['amplitude']:.3f} A | "
+                f"Frequência sorteada: "
+                f"{reference_parameters['frequency']:.3f} Hz | "
+                f"Fase sorteada: {reference_parameters['phase']:.3f} rad",
+                flush=True,
+            )
         self._reference_time = 0.0
         return self.env.reset(
             options={"current_reference": self._reference_at(0.0)}
@@ -598,6 +617,9 @@ class PPOEALTrainer:
             {
                 "episode": episode,
                 "num_phases": self.num_phases,
+                "include_current_reference_in_observation": (
+                    self.env.include_current_reference_in_observation
+                ),
                 "observation_dim": self.env.observation_space.shape[0],
                 "num_submodules": self.env.action_space.nvec.size,
                 "ppo_hyperparameters": self.hyperparameters,

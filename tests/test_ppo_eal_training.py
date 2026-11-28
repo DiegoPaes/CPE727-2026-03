@@ -1,11 +1,14 @@
 """Tests for PPO-EAL optimization and MMC training integration."""
 
+from contextlib import redirect_stdout
+from io import StringIO
 from pathlib import Path
 import math
 import sys
 import tempfile
 import unittest
 
+import numpy as np
 import torch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
@@ -16,6 +19,8 @@ from ppo_eal_training import (
     PPOEALLoss,
     PPOEALTrainer,
 )
+from main import RandomizedPhaseReference
+from tests.validate_latest_mmc_agent import get_num_phases
 
 
 TEST_HYPERPARAMETERS = {
@@ -134,6 +139,131 @@ class PPOEALTrainingTests(unittest.TestCase):
 
         self.assertEqual(time_reference.shape, (3,))
 
+    def test_randomized_reference_samples_parameters_within_ranges(self):
+        """Sample bounded reference parameters and generate the expected wave."""
+        reference = RandomizedPhaseReference(
+            num_phases=1,
+            amplitude_range=(20.0, 40.0),
+            frequency_range=(10.0, 1000.0),
+            phase_range=(-np.pi, np.pi),
+            random_generator=np.random.default_rng(7),
+        )
+
+        with self.assertRaises(RuntimeError):
+            reference(0.0)
+        reference.reset_episode()
+
+        self.assertGreaterEqual(reference.amplitude, 20.0)
+        self.assertLess(reference.amplitude, 40.0)
+        self.assertGreaterEqual(reference.frequency, 10.0)
+        self.assertLess(reference.frequency, 1000.0)
+        self.assertGreaterEqual(reference.phase, -np.pi)
+        self.assertLess(reference.phase, np.pi)
+        expected = reference.amplitude * np.sin(
+            2 * np.pi * reference.frequency * 0.01 + reference.phase
+        )
+        self.assertAlmostEqual(reference(0.01)[0], expected)
+
+        lower_decade_count = 0
+        sample_count = 10000
+        for _ in range(sample_count):
+            reference.reset_episode()
+            if reference.frequency < 100.0:
+                lower_decade_count += 1
+        self.assertAlmostEqual(
+            lower_decade_count / sample_count, 0.5, delta=0.02
+        )
+
+    def test_trainer_resamples_reference_at_each_episode_reset(self):
+        """Invoke a callable reference's reset hook once per environment reset."""
+        class EpisodeReference:
+            """Return a distinct constant reference for each reset episode."""
+
+            def __init__(self):
+                """Start before the first episode."""
+                self.episode = 0
+
+            def reset_episode(self):
+                """Advance the reference to the next episode value."""
+                self.episode += 1
+
+            def __call__(self, time):
+                """Return the active episode value for every phase."""
+                return np.full(3, self.episode, dtype=float)
+
+        reference = EpisodeReference()
+        trainer = PPOEALTrainer(
+            env=MMCEnv(control_substeps=1),
+            hyperparameters=test_hyperparameters(),
+            enabled_costs=(True, True),
+            current_reference=reference,
+        )
+
+        trainer._reset_environment()
+        self.assertTrue(np.array_equal(trainer.env._current_reference, [1, 1, 1]))
+        self.assertTrue(np.array_equal(trainer._reference_at(0.01), [1, 1, 1]))
+        trainer._reset_environment()
+        self.assertTrue(np.array_equal(trainer.env._current_reference, [2, 2, 2]))
+
+    def test_trainer_logs_randomized_reference_at_episode_start(self):
+        """Log the sampled amplitude, frequency, and phase on each reset."""
+        reference = RandomizedPhaseReference(
+            num_phases=1,
+            amplitude_range=(20.0, 40.0),
+            frequency_range=(10.0, 1000.0),
+            phase_range=(0.0, 2 * np.pi),
+            random_generator=np.random.default_rng(23),
+        )
+        trainer = PPOEALTrainer(
+            env=MMCEnv(num_phases=1, control_substeps=1),
+            hyperparameters=test_hyperparameters(),
+            enabled_costs=(True, True),
+            current_reference=reference,
+        )
+
+        output = StringIO()
+        with redirect_stdout(output):
+            trainer._reset_environment()
+            trainer._reset_environment()
+
+        log_lines = output.getvalue().splitlines()
+        self.assertEqual(len(log_lines), 2)
+        self.assertIn("Episódio de simulação 1", log_lines[0])
+        self.assertIn("Episódio de simulação 2", log_lines[1])
+        for log_line in log_lines:
+            self.assertIn("Amplitude sorteada:", log_line)
+            self.assertIn("Frequência sorteada:", log_line)
+            self.assertIn("Fase sorteada:", log_line)
+
+    def test_validator_accepts_both_observation_layouts(self):
+        """Accept current and legacy checkpoint observation dimensions."""
+        model_path = Path("ppo_eal_mmc_monofasico.pt")
+        for include_reference, observation_dim in ((True, 23), (False, 22)):
+            checkpoint = {
+                "num_phases": 1,
+                "num_submodules": 20,
+                "observation_dim": observation_dim,
+                "include_current_reference_in_observation": include_reference,
+            }
+            self.assertEqual(get_num_phases(checkpoint, model_path), 1)
+
+        for observation_dim in (22, 23):
+            checkpoint = {
+                "num_phases": 1,
+                "num_submodules": 20,
+                "observation_dim": observation_dim,
+            }
+            self.assertEqual(get_num_phases(checkpoint, model_path), 1)
+
+        invalid_checkpoint = {
+            "num_phases": 1,
+            "num_submodules": 20,
+            "observation_dim": 23,
+            "include_current_reference_in_observation": False,
+        }
+        with self.assertRaises(ValueError):
+            get_num_phases(invalid_checkpoint, model_path)
+
     def test_single_phase_environment_and_trainer(self):
         """Run a monophase solver step and a one-transition PPO update."""
         environment = MMCEnv(
@@ -158,6 +288,30 @@ class PPOEALTrainingTests(unittest.TestCase):
         self.assertTrue(all(value == value for value in metrics.values()))
         self.assertEqual(trainer.buffer.states.shape[1], 23)
 
+    def test_reference_can_be_omitted_from_observation(self):
+        """Retain error and measurements while omitting the reference block."""
+        environment = MMCEnv(
+            num_phases=1,
+            control_substeps=1,
+            include_current_reference_in_observation=False,
+        )
+
+        observation, _ = environment.reset(
+            options={"current_reference": [65.0]}
+        )
+
+        self.assertEqual(environment.observation_space.shape, (22,))
+        self.assertEqual(observation.shape, (22,))
+        self.assertAlmostEqual(
+            observation[0], 65.0 / environment.current_base
+        )
+        self.assertEqual(observation[1], 0.0)
+        self.assertTrue(
+            torch.allclose(
+                torch.as_tensor(observation[2:]), torch.ones(20)
+            )
+        )
+
     def test_solver_snapshot_restores_different_phase_count(self):
         """Restore solver indexing when alternating mono/triphase envs."""
         single_phase_env = MMCEnv(num_phases=1, control_substeps=1)
@@ -173,7 +327,11 @@ class PPOEALTrainingTests(unittest.TestCase):
 
     def test_training_checkpoint_records_phase_configuration(self):
         """Store phase count and dependent dimensions in each checkpoint."""
-        environment = MMCEnv(num_phases=1, control_substeps=1)
+        environment = MMCEnv(
+            num_phases=1,
+            control_substeps=1,
+            include_current_reference_in_observation=False,
+        )
         trainer = PPOEALTrainer(
             env=environment,
             hyperparameters=test_hyperparameters(),
@@ -190,7 +348,10 @@ class PPOEALTrainingTests(unittest.TestCase):
             )
 
         self.assertEqual(checkpoint["num_phases"], 1)
-        self.assertEqual(checkpoint["observation_dim"], 23)
+        self.assertEqual(checkpoint["observation_dim"], 22)
+        self.assertFalse(
+            checkpoint["include_current_reference_in_observation"]
+        )
         self.assertEqual(checkpoint["num_submodules"], 20)
 
     def test_training_iteration_updates_actor_and_critics(self):

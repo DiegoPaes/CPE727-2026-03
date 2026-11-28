@@ -14,15 +14,36 @@ from src.ppo_eal_training import PPOEALTrainer
 
 
 PROJECT_DIRECTORY = Path(__file__).resolve().parent
+
+# Parametros eletricos do MMC
+NUM_PHASES = 1
+NUM_SUBMODULES_PER_ARM = 10
+DC_LINK_VOLTAGE = 8e3
+CAPACITANCE = 1e2
+ARM_RESISTANCE = 0.01
+ARM_INDUCTANCE = 1e-6
+FILTER_RESISTANCE = 20.0
+FILTER_INDUCTANCE = FILTER_RESISTANCE * 1e-3
+CURRENT_BASE = 100 #325.0
+VOLTAGE_BASE = DC_LINK_VOLTAGE / NUM_SUBMODULES_PER_ARM
+
+# Referencias de corrente em amperes
 REFERENCE_AMPLITUDE = 100.0
 REFERENCE_FREQUENCY = 60.0
-NUM_PHASES = 1
+REFERENCE_AMPLITUDE_RANGE = (20.0, 150.0)
+REFERENCE_FREQUENCY_RANGE = (45.0, 70.0)
+REFERENCE_PHASE_RANGE = (0.0, 2 * np.pi)
+
+# Configuracao da simulacao e seguranca
 TRAINING_EPISODES = 1000
 VALIDATION_DURATION = 0.1
 ENABLE_VOLTAGE_RIPPLE_COST = False
 ENABLE_CIRCULATING_CURRENT_COST = False
+INCLUDE_CURRENT_REFERENCE_IN_OBSERVATION = False
 VOLTAGE_RIPPLE_LIMIT = 0.5
 CIRCULATING_CURRENT_LIMIT_PU = 1.0
+
+# Hiperparametros do modelo PPO-EAL
 PPO_HYPERPARAMETERS = {
     "actor_depth": 5,
     "actor_width": 256,
@@ -62,6 +83,18 @@ def enabled_costs():
 def create_mmc_env(
     episode_duration=0.1,
     num_phases=NUM_PHASES,
+    num_submodules_per_arm=NUM_SUBMODULES_PER_ARM,
+    dc_link_voltage=DC_LINK_VOLTAGE,
+    capacitance=CAPACITANCE,
+    arm_resistance=ARM_RESISTANCE,
+    arm_inductance=ARM_INDUCTANCE,
+    filter_resistance=FILTER_RESISTANCE,
+    filter_inductance=FILTER_INDUCTANCE,
+    current_base=CURRENT_BASE,
+    voltage_base=VOLTAGE_BASE,
+    include_current_reference_in_observation=(
+        INCLUDE_CURRENT_REFERENCE_IN_OBSERVATION
+    ),
     voltage_ripple_limit=VOLTAGE_RIPPLE_LIMIT,
     circulating_current_limit_pu=CIRCULATING_CURRENT_LIMIT_PU,
 ):
@@ -69,6 +102,18 @@ def create_mmc_env(
     return MMCEnv(
         episode_duration=episode_duration,
         num_phases=num_phases,
+        num_submodules_per_arm=num_submodules_per_arm,
+        dc_link_voltage=dc_link_voltage,
+        capacitance=capacitance,
+        arm_resistance=arm_resistance,
+        arm_inductance=arm_inductance,
+        filter_resistance=filter_resistance,
+        filter_inductance=filter_inductance,
+        current_base=current_base,
+        voltage_base=voltage_base,
+        include_current_reference_in_observation=(
+            include_current_reference_in_observation
+        ),
         voltage_ripple_limit=voltage_ripple_limit,
         circulating_current_limit_pu=circulating_current_limit_pu,
     )
@@ -89,6 +134,84 @@ def balanced_phase_reference(time, num_phases=NUM_PHASES):
     return REFERENCE_AMPLITUDE * np.sin(
         angular_frequency * time + phase_angles
     )
+
+
+class RandomizedPhaseReference:
+    """Generate balanced phase currents with parameters sampled per episode."""
+
+    def __init__(
+        self,
+        num_phases,
+        amplitude_range,
+        frequency_range,
+        phase_range,
+        random_generator=None,
+    ):
+        """Configure the uniform sampling ranges for reference parameters.
+
+        Args:
+            num_phases: Number of phase currents to generate.
+            amplitude_range: Inclusive lower and exclusive upper amplitude bounds.
+            frequency_range: Positive frequency bounds sampled uniformly in
+                ``log10(frequency)``.
+            phase_range: Inclusive lower and exclusive upper phase bounds in radians.
+            random_generator: Optional NumPy random generator.
+        """
+        self.num_phases = num_phases
+        self.amplitude_range = self._validated_range(
+            amplitude_range, "amplitude_range"
+        )
+        self.frequency_range = self._validated_range(
+            frequency_range, "frequency_range"
+        )
+        if self.frequency_range[0] <= 0:
+            raise ValueError("frequency_range bounds must be positive")
+        self.phase_range = self._validated_range(phase_range, "phase_range")
+        self.random_generator = (
+            np.random.default_rng()
+            if random_generator is None
+            else random_generator
+        )
+        self.amplitude = None
+        self.frequency = None
+        self.phase = None
+
+    @staticmethod
+    def _validated_range(value, name):
+        """Return a validated finite lower/upper pair for uniform sampling."""
+        bounds = np.asarray(value, dtype=float)
+        if (
+            bounds.shape != (2,)
+            or not np.all(np.isfinite(bounds))
+            or bounds[0] > bounds[1]
+        ):
+            raise ValueError(f"{name} must contain finite ordered bounds")
+        return tuple(bounds)
+
+    def reset_episode(self):
+        """Sample and return the amplitude, frequency, and phase for an episode."""
+        self.amplitude = self.random_generator.uniform(*self.amplitude_range)
+        log_frequency = self.random_generator.uniform(
+            np.log10(self.frequency_range[0]),
+            np.log10(self.frequency_range[1]),
+        )
+        self.frequency = 10.0 ** log_frequency
+        self.phase = self.random_generator.uniform(*self.phase_range)
+        return {
+            "amplitude": self.amplitude,
+            "frequency": self.frequency,
+            "phase": self.phase,
+        }
+
+    def __call__(self, time):
+        """Return instantaneous phase references for the active episode."""
+        if self.amplitude is None:
+            raise RuntimeError("Call reset_episode() before generating a reference")
+        angular_frequency = 2 * np.pi * self.frequency
+        phase_offsets = -2 * np.pi * np.arange(self.num_phases) / self.num_phases
+        return self.amplitude * np.sin(
+            angular_frequency * time + self.phase + phase_offsets
+        )
 
 
 def save_trained_network(trainer, completed_iterations):
@@ -129,7 +252,22 @@ def save_trained_network(trainer, completed_iterations):
             "previous_costs": trainer.lagrange_manager.prev_j_costs,
             "reference_amplitude": REFERENCE_AMPLITUDE,
             "reference_frequency": REFERENCE_FREQUENCY,
+            "reference_amplitude_range": REFERENCE_AMPLITUDE_RANGE,
+            "reference_frequency_range": REFERENCE_FREQUENCY_RANGE,
+            "reference_phase_range": REFERENCE_PHASE_RANGE,
             "num_phases": trainer.env.num_phases,
+            "num_submodules_per_arm": NUM_SUBMODULES_PER_ARM,
+            "dc_link_voltage": DC_LINK_VOLTAGE,
+            "capacitance": CAPACITANCE,
+            "arm_resistance": ARM_RESISTANCE,
+            "arm_inductance": ARM_INDUCTANCE,
+            "filter_resistance": FILTER_RESISTANCE,
+            "filter_inductance": FILTER_INDUCTANCE,
+            "current_base": CURRENT_BASE,
+            "voltage_base": VOLTAGE_BASE,
+            "include_current_reference_in_observation": (
+                trainer.env.include_current_reference_in_observation
+            ),
             "enabled_costs": trainer.enabled_costs,
             "voltage_ripple_limit": VOLTAGE_RIPPLE_LIMIT,
             "circulating_current_limit_pu": CIRCULATING_CURRENT_LIMIT_PU,
@@ -155,6 +293,20 @@ def validate_saved_actor(model_path):
     validation_env = create_mmc_env(
         episode_duration=VALIDATION_DURATION,
         num_phases=num_phases,
+        num_submodules_per_arm=checkpoint.get(
+            "num_submodules_per_arm", NUM_SUBMODULES_PER_ARM
+        ),
+        dc_link_voltage=checkpoint.get("dc_link_voltage", DC_LINK_VOLTAGE),
+        capacitance=checkpoint.get("capacitance", CAPACITANCE),
+        arm_resistance=checkpoint.get("arm_resistance", ARM_RESISTANCE),
+        arm_inductance=checkpoint.get("arm_inductance", ARM_INDUCTANCE),
+        filter_resistance=checkpoint.get("filter_resistance", FILTER_RESISTANCE),
+        filter_inductance=checkpoint.get("filter_inductance", FILTER_INDUCTANCE),
+        current_base=checkpoint.get("current_base", CURRENT_BASE),
+        voltage_base=checkpoint.get("voltage_base", VOLTAGE_BASE),
+        include_current_reference_in_observation=checkpoint.get(
+            "include_current_reference_in_observation", True
+        ),
         voltage_ripple_limit=checkpoint.get(
             "voltage_ripple_limit", VOLTAGE_RIPPLE_LIMIT
         ),
@@ -193,7 +345,7 @@ def validate_saved_actor(model_path):
             state = torch.as_tensor(
                 observation, dtype=torch.float32, device="cpu"
             )
-            action, _, _ = actor.get_action_and_value(state)
+            action, _, _ = actor.get_action_and_value(state, action=None)
             action_array = action.detach().cpu().numpy()
 
             simulation_time = validation_env._simulation_time
@@ -235,7 +387,12 @@ def validate_saved_actor(model_path):
 def main():
     """Train the PPO-EAL agent, save it, and validate it from disk."""
     training_env = create_mmc_env(num_phases=NUM_PHASES)
-    reference = partial(balanced_phase_reference, num_phases=NUM_PHASES)
+    reference = RandomizedPhaseReference(
+        num_phases=NUM_PHASES,
+        amplitude_range=REFERENCE_AMPLITUDE_RANGE,
+        frequency_range=REFERENCE_FREQUENCY_RANGE,
+        phase_range=REFERENCE_PHASE_RANGE,
+    )
     trainer = PPOEALTrainer(
         env=training_env,
         hyperparameters=PPO_HYPERPARAMETERS,

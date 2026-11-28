@@ -30,6 +30,60 @@ dt = 1e-6
 simulation_time = 0.0
 
 
+def configure_parameters(
+    dc_link_voltage=Vdc,
+    capacitance=C,
+    arm_resistance=Rarm,
+    arm_inductance=Larm,
+    filter_resistance=Rf,
+    filter_inductance=Lf,
+    submodules_per_arm=N,
+):
+    """Configure the electrical parameters and derived capacitor base voltage.
+
+    Args:
+        dc_link_voltage: DC-link voltage in volts.
+        capacitance: Capacitance of each submodule capacitor.
+        arm_resistance: Resistance of each MMC arm.
+        arm_inductance: Inductance of each MMC arm.
+        filter_resistance: Filter resistance in ohms.
+        filter_inductance: Filter inductance in henries.
+        submodules_per_arm: Number of submodules in each arm.
+    """
+    global Vdc, C, Rarm, Larm, Rf, Lf, N, Vc0
+
+    values = (
+        dc_link_voltage,
+        capacitance,
+        arm_resistance,
+        arm_inductance,
+        filter_resistance,
+        filter_inductance,
+        submodules_per_arm,
+    )
+    if not np.all(np.isfinite(values)):
+        raise ValueError("Electrical parameters must be finite")
+    if (
+        dc_link_voltage <= 0
+        or capacitance <= 0
+        or arm_resistance < 0
+        or arm_inductance <= 0
+        or filter_resistance < 0
+        or filter_inductance <= 0
+        or submodules_per_arm <= 0
+    ):
+        raise ValueError("Electrical parameters are outside physical bounds")
+
+    Vdc = float(dc_link_voltage)
+    C = float(capacitance)
+    Rarm = float(arm_resistance)
+    Larm = float(arm_inductance)
+    Rf = float(filter_resistance)
+    Lf = float(filter_inductance)
+    N = int(submodules_per_arm)
+    Vc0 = Vdc / N
+
+
 def dxdt(u, x):
     """Calculates the derivative of the state vector x based on the switch states.
     Args:
@@ -76,7 +130,18 @@ def y_out(u, x):
     return y
 
 
-def reset_simulation(time_step=1e-6, control_substeps=50, num_phases=None):
+def reset_simulation(
+    time_step=1e-6,
+    control_substeps=50,
+    num_phases=None,
+    dc_link_voltage=Vdc,
+    capacitance=C,
+    arm_resistance=Rarm,
+    arm_inductance=Larm,
+    filter_resistance=Rf,
+    filter_inductance=Lf,
+    submodules_per_arm=N,
+):
     """Reinitialize the solver state, switching commands, and filters.
 
     Args:
@@ -99,6 +164,15 @@ def reset_simulation(time_step=1e-6, control_substeps=50, num_phases=None):
     if not isinstance(num_phases, (int, np.integer)) or num_phases <= 0:
         raise ValueError("num_phases must be a positive integer")
 
+    configure_parameters(
+        dc_link_voltage=dc_link_voltage,
+        capacitance=capacitance,
+        arm_resistance=arm_resistance,
+        arm_inductance=arm_inductance,
+        filter_resistance=filter_resistance,
+        filter_inductance=filter_inductance,
+        submodules_per_arm=submodules_per_arm,
+    )
     phases = int(num_phases)
     dt = float(time_step)
     simulation_time = 0.0
@@ -125,6 +199,15 @@ def snapshot_simulation():
         "switch_states": switch_states.copy(),
         "state": x.copy(),
         "filters": circulating_current_filters.copy(),
+        "electrical_parameters": {
+            "dc_link_voltage": Vdc,
+            "capacitance": C,
+            "arm_resistance": Rarm,
+            "arm_inductance": Larm,
+            "filter_resistance": Rf,
+            "filter_inductance": Lf,
+            "submodules_per_arm": N,
+        },
     }
 
 
@@ -138,6 +221,9 @@ def restore_simulation(snapshot):
     global phases
 
     phases = snapshot["num_phases"]
+    electrical_parameters = snapshot.get("electrical_parameters")
+    if electrical_parameters is not None:
+        configure_parameters(**electrical_parameters)
     dt = snapshot["time_step"]
     simulation_time = snapshot["simulation_time"]
     switch_states = snapshot["switch_states"].copy()

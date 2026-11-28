@@ -16,8 +16,9 @@ from src.MMCEnv import MMCEnv
 from src.ppo_eal_networks import FlexibleActor, MLPActorBackbone
 
 
-REFERENCE_DEFAULT_AMPLITUDE = 100.0
-REFERENCE_DEFAULT_FREQUENCY = 60.0
+REFERENCE_AMPLITUDE = 50.0
+REFERENCE_FREQUENCY = 60.0
+REFERENCE_PHASE_DEGREES = 60.0
 VALIDATION_DURATION = 0.1
 
 
@@ -43,6 +44,8 @@ def find_latest_model():
 def balanced_phase_reference(time, amplitude, frequency, num_phases):
     """Generate balanced instantaneous current references for all phases.
 
+    The common phase offset is configured by REFERENCE_PHASE_DEGREES.
+
     Args:
         time: Current simulation time in seconds.
         amplitude: Peak phase-current magnitude in amperes.
@@ -55,7 +58,9 @@ def balanced_phase_reference(time, amplitude, frequency, num_phases):
     angular_frequency = 2 * np.pi * frequency
     phase_angles = -2 * np.pi * np.arange(num_phases) / num_phases
     return amplitude * np.sin(
-        phase_angles + angular_frequency * time
+        phase_angles
+        + np.deg2rad(REFERENCE_PHASE_DEGREES)
+        + angular_frequency * time
     )
 
 
@@ -94,10 +99,31 @@ def get_num_phases(checkpoint, model_path):
         raise ValueError(
             "Número de fases incompatível com a quantidade de submódulos"
         )
-    if observation_dim != 3 * num_phases + num_submodules:
-        raise ValueError(
-            "Dimensão de observação incompatível com o número de fases"
+    include_current_reference = checkpoint.get(
+        "include_current_reference_in_observation"
+    )
+    if include_current_reference is None:
+        valid_observation_dims = {
+            2 * num_phases + num_submodules,
+            3 * num_phases + num_submodules,
+        }
+        if observation_dim not in valid_observation_dims:
+            raise ValueError(
+                "Dimensão de observação incompatível com o número de fases"
+            )
+    else:
+        if not isinstance(include_current_reference, bool):
+            raise ValueError(
+                "Metadata include_current_reference_in_observation inválida"
+            )
+        observation_components = 3 if include_current_reference else 2
+        expected_observation_dim = (
+            observation_components * num_phases + num_submodules
         )
+        if observation_dim != expected_observation_dim:
+            raise ValueError(
+                "Dimensão de observação incompatível com o número de fases"
+            )
     return num_phases
 
 
@@ -113,12 +139,8 @@ def main():
     hyperparameters = checkpoint.get(
         "ppo_hyperparameters", PPO_HYPERPARAMETERS
     )
-    amplitude = float(
-        checkpoint.get("reference_amplitude", REFERENCE_DEFAULT_AMPLITUDE)
-    )
-    frequency = float(
-        checkpoint.get("reference_frequency", REFERENCE_DEFAULT_FREQUENCY)
-    )
+    amplitude = REFERENCE_AMPLITUDE
+    frequency = REFERENCE_FREQUENCY
 
     actor = FlexibleActor(
         num_submodules,
@@ -135,6 +157,10 @@ def main():
     env = MMCEnv(
         episode_duration=VALIDATION_DURATION,
         num_phases=num_phases,
+        include_current_reference_in_observation=checkpoint.get(
+            "include_current_reference_in_observation",
+            observation_dim == 3 * num_phases + num_submodules,
+        ),
         voltage_ripple_limit=checkpoint.get("voltage_ripple_limit", 0.01),
         circulating_current_limit_pu=checkpoint.get(
             "circulating_current_limit_pu", 0.05
@@ -169,8 +195,7 @@ def main():
             state = torch.as_tensor(
                 observation, dtype=torch.float32, device="cpu"
             )
-            logits = actor(state).squeeze(0)
-            action = logits.argmax(dim=-1)
+            action, _, _ = actor.get_action_and_value(state, action=None)
             action_array = action.detach().cpu().numpy()
 
             observation, _, terminated, truncated, info = env.step(
