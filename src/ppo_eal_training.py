@@ -611,7 +611,11 @@ class PPOEALTrainer:
                 checkpoint_dir is not None
                 and episode % checkpoint_interval == 0
             ):
-                self._save_checkpoint(checkpoint_dir, episode)
+                self._save_checkpoint(
+                    checkpoint_dir,
+                    episode,
+                    mean_reward=metrics["rollout_reward"],
+                )
                 print(
                     f"Checkpoint periódico salvo na iteração {episode}/"
                     f"{episodes}",
@@ -619,13 +623,20 @@ class PPOEALTrainer:
                 )
         return history
 
-    def _save_checkpoint(self, checkpoint_dir, episode):
-        """Save network, optimizer, and dual-variable states for an iteration."""
+    def _save_checkpoint(self, checkpoint_dir, episode, mean_reward):
+        """Save model state and metrics for a training iteration.
+
+        Args:
+            checkpoint_dir: Directory where the checkpoint is written.
+            episode: Training iteration represented by the checkpoint.
+            mean_reward: Mean reward collected during this iteration's rollout.
+        """
         checkpoint_path = Path(checkpoint_dir)
         checkpoint_path.mkdir(parents=True, exist_ok=True)
         torch.save(
             {
                 "episode": episode,
+                "rollout_reward": mean_reward,
                 "num_phases": self.num_phases,
                 "include_current_reference_in_observation": (
                     self.env.include_current_reference_in_observation

@@ -1,10 +1,11 @@
-"""Evaluate PPO-EAL checkpoints and plot their mean validation rewards."""
+"""Plot PPO-EAL rollout rewards, evaluating legacy checkpoints if needed."""
 
 import argparse
 from pathlib import Path
 import sys
 
 import matplotlib.pyplot as plt
+import torch
 
 
 PROJECT_DIRECTORY = Path(__file__).resolve().parents[1]
@@ -37,9 +38,16 @@ def collect_checkpoint_rewards(checkpoint_directory):
     mean_rewards = []
     for checkpoint_path in checkpoint_paths:
         iteration = int(checkpoint_path.stem.rsplit("_", 1)[-1])
-        summary = project_main.validate_saved_actor(checkpoint_path)
+        checkpoint = torch.load(
+            checkpoint_path, map_location="cpu", weights_only=False
+        )
+        if "rollout_reward" in checkpoint:
+            mean_reward = float(checkpoint["rollout_reward"])
+        else:
+            summary = project_main.validate_saved_actor(checkpoint_path)
+            mean_reward = summary["mean_reward"]
         iterations.append(iteration)
-        mean_rewards.append(summary["mean_reward"])
+        mean_rewards.append(mean_reward)
         print(
             f"Iteração {iteration}: "
             f"recompensa média = {summary['mean_reward']:.6f}",
@@ -53,8 +61,8 @@ def main():
     """Evaluate all checkpoints and save a plot of their mean rewards."""
     parser = argparse.ArgumentParser(
         description=(
-            "Avalia os checkpoints PPO-EAL e plota a recompensa média "
-            "de validação."
+            "Plota a recompensa média dos rollouts PPO-EAL; checkpoints "
+            "antigos são avaliados no ambiente."
         )
     )
     parser.add_argument(
@@ -84,7 +92,7 @@ def main():
     axis.plot(iterations, mean_rewards, marker="o", markersize=3)
     axis.set_title("Recompensa média por checkpoint")
     axis.set_xlabel("Iteração de treinamento")
-    axis.set_ylabel("Recompensa média de validação")
+    axis.set_ylabel("Recompensa média do rollout")
     axis.grid(True, alpha=0.3)
     figure.tight_layout()
 

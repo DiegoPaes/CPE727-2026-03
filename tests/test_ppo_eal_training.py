@@ -369,7 +369,9 @@ class PPOEALTrainingTests(unittest.TestCase):
         )
 
         with tempfile.TemporaryDirectory() as checkpoint_directory:
-            trainer._save_checkpoint(checkpoint_directory, episode=1)
+            trainer._save_checkpoint(
+                checkpoint_directory, episode=1, mean_reward=-12.5
+            )
             checkpoint_path = (
                 Path(checkpoint_directory) / "ppo_eal_iteration_0001.pt"
             )
@@ -378,6 +380,7 @@ class PPOEALTrainingTests(unittest.TestCase):
             )
 
         self.assertEqual(checkpoint["num_phases"], 1)
+        self.assertEqual(checkpoint["rollout_reward"], -12.5)
         self.assertEqual(checkpoint["observation_dim"], 22)
         self.assertFalse(
             checkpoint["include_current_reference_in_observation"]
@@ -403,21 +406,31 @@ class PPOEALTrainingTests(unittest.TestCase):
         )
 
         output = StringIO()
-        with (
-            redirect_stdout(output),
-            patch.object(
-                trainer.eal_loss,
-                "forward",
-                wraps=trainer.eal_loss.forward,
-            ) as loss_forward,
-        ):
-            history = trainer.train(
-                episodes=2,
-                checkpoint_dir=None,
-                checkpoint_interval=1,
-                log_interval=0,
-                rollout_log_interval=1,
-                minibatch_log_interval=1,
+        with tempfile.TemporaryDirectory() as checkpoint_directory:
+            with (
+                redirect_stdout(output),
+                patch.object(
+                    trainer.eal_loss,
+                    "forward",
+                    wraps=trainer.eal_loss.forward,
+                ) as loss_forward,
+            ):
+                history = trainer.train(
+                    episodes=2,
+                    checkpoint_dir=checkpoint_directory,
+                    checkpoint_interval=1,
+                    log_interval=0,
+                    rollout_log_interval=1,
+                    minibatch_log_interval=1,
+                )
+
+            checkpoint = torch.load(
+                Path(checkpoint_directory) / "ppo_eal_iteration_0002.pt",
+                map_location="cpu",
+                weights_only=False,
+            )
+            self.assertEqual(
+                checkpoint["rollout_reward"], history[-1]["rollout_reward"]
             )
 
         self.assertEqual(len(loss_forward.call_args_list), 4)
