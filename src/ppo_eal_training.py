@@ -314,6 +314,7 @@ class PPOEALTrainer:
         self.observation = None
         self._reference_time = 0.0
         self._environment_episode_count = 0
+        self._pending_environment_reset = False
 
     def set_current_reference(self, reference):
         """Configure a fixed or time-dependent phase-current reference.
@@ -409,8 +410,9 @@ class PPOEALTrainer:
         Returns:
             Dictionary of rollout statistics and mean optimization losses.
         """
-        if self.observation is None:
+        if self.observation is None or self._pending_environment_reset:
             self.observation, _ = self._reset_environment()
+            self._pending_environment_reset = False
         self.buffer.reset()
         rollout_rewards = []
         rollout_costs = []
@@ -418,9 +420,9 @@ class PPOEALTrainer:
         episode_label = ""
         if episode is not None:
             episode_label = (
-                f"Episódio {episode}/{total_episodes} | "
+                f"Iteração PPO {episode}/{total_episodes} | "
                 if total_episodes is not None
-                else f"Episódio {episode} | "
+                else f"Iteração PPO {episode} | "
             )
 
         for rollout_step in range(1, self.rollout_steps + 1):
@@ -460,10 +462,7 @@ class PPOEALTrainer:
             rollout_rewards.append(float(reward))
             rollout_costs.append(costs)
 
-            if done:
-                self.observation, _ = self._reset_environment()
-            else:
-                self.observation = next_observation
+            self.observation = next_observation
 
             if rollout_log_interval > 0 and (
                 rollout_step % rollout_log_interval == 0
@@ -475,10 +474,21 @@ class PPOEALTrainer:
                     flush=True,
                 )
 
+            if done and rollout_step == self.rollout_steps:
+                self._pending_environment_reset = True
+            elif done:
+                self.observation, _ = self._reset_environment()
+
         last_values = self._critic_values(self.observation)
         rollout = self.buffer.compute_gae(
             last_values, last_done=False, device=self.device
         )
+        rollout["advantages"] = self.buffer.normalize_advantages(
+            rollout["advantages"],
+            epsilon=self.hyperparameters["advantage_norm_epsilon"],
+        )
+        for objective_index, objective in enumerate(("r", "c1", "c2")):
+            rollout[f"adv_{objective}"] = rollout["advantages"][:, objective_index]
         mean_costs = np.mean(rollout_costs, axis=0)
         lambdas = self.lagrange_manager.update(mean_costs)
         loss_totals = {"actor_loss": 0.0, "critic_loss": 0.0}
@@ -576,7 +586,7 @@ class PPOEALTrainer:
         history = []
         for episode in range(1, episodes + 1):
             print(
-                f"Episódio {episode}/{episodes} iniciado | "
+                f"Iteração PPO {episode}/{episodes} iniciada | "
                 f"Rollout = {self.rollout_steps} transições",
                 flush=True,
             )
@@ -603,7 +613,7 @@ class PPOEALTrainer:
             ):
                 self._save_checkpoint(checkpoint_dir, episode)
                 print(
-                    f"Checkpoint periódico salvo no episódio {episode}/"
+                    f"Checkpoint periódico salvo na iteração {episode}/"
                     f"{episodes}",
                     flush=True,
                 )

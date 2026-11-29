@@ -7,6 +7,7 @@ import math
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 import numpy as np
 import torch
@@ -19,7 +20,12 @@ from ppo_eal_training import (
     PPOEALLoss,
     PPOEALTrainer,
 )
-from main import RandomizedPhaseReference
+from main import (
+    PPO_HYPERPARAMETERS,
+    RandomizedPhaseReference,
+    create_training_env,
+    set_random_seed,
+)
 from tests.validate_latest_mmc_agent import get_num_phases
 
 
@@ -56,6 +62,30 @@ def test_hyperparameters(**overrides):
 
 class PPOEALTrainingTests(unittest.TestCase):
     """Verify dual ascent and a complete small training iteration."""
+
+    def test_seed_reproduces_network_initialization(self):
+        """Initialize identical network weights when resetting the seed."""
+        set_random_seed(123)
+        first_weights = torch.nn.Linear(4, 3).weight.detach().clone()
+
+        set_random_seed(123)
+        second_weights = torch.nn.Linear(4, 3).weight.detach().clone()
+
+        self.assertTrue(torch.equal(first_weights, second_weights))
+
+    def test_training_environment_episode_matches_rollout_length(self):
+        """Set each training simulation to exactly one PPO rollout."""
+        environment = create_training_env()
+
+        self.assertEqual(
+            environment.episode_steps,
+            PPO_HYPERPARAMETERS["rollout_steps"],
+        )
+        self.assertEqual(
+            environment.episode_duration,
+            PPO_HYPERPARAMETERS["rollout_steps"]
+            * environment.control_interval,
+        )
 
     def test_lagrange_update_uses_violation_and_cost_change(self):
         """Apply the projected update with the specified derivative term."""
@@ -356,24 +386,72 @@ class PPOEALTrainingTests(unittest.TestCase):
 
     def test_training_iteration_updates_actor_and_critics(self):
         """Run rollout collection and PPO-EAL updates against MMCEnv."""
-        environment = MMCEnv(control_substeps=1, episode_duration=3e-6)
+        environment = MMCEnv(control_substeps=1, episode_duration=2e-6)
         trainer = PPOEALTrainer(
             env=environment,
-            hyperparameters=test_hyperparameters(rollout_steps=2),
+            hyperparameters=test_hyperparameters(
+                rollout_steps=2, ppo_epochs=2, minibatch_size=2
+            ),
             enabled_costs=(True, True),
+            current_reference=RandomizedPhaseReference(
+                num_phases=3,
+                amplitude_range=(1.0, 2.0),
+                frequency_range=(1.0, 2.0),
+                phase_range=(0.0, 1.0),
+                random_generator=np.random.default_rng(42),
+            ),
         )
 
-        history = trainer.train(
-            episodes=1,
-            checkpoint_dir=None,
-            checkpoint_interval=1,
-            log_interval=0,
-            rollout_log_interval=0,
-            minibatch_log_interval=0,
-        )
+        output = StringIO()
+        with (
+            redirect_stdout(output),
+            patch.object(
+                trainer.eal_loss,
+                "forward",
+                wraps=trainer.eal_loss.forward,
+            ) as loss_forward,
+        ):
+            history = trainer.train(
+                episodes=2,
+                checkpoint_dir=None,
+                checkpoint_interval=1,
+                log_interval=0,
+                rollout_log_interval=1,
+                minibatch_log_interval=1,
+            )
 
+        self.assertEqual(len(loss_forward.call_args_list), 4)
+        for loss_call in loss_forward.call_args_list:
+            torch.testing.assert_close(
+                loss_call.args[2].mean(dim=0),
+                torch.zeros(3),
+                atol=1e-6,
+                rtol=0,
+            )
         self.assertEqual(trainer.buffer.position, 2)
-        self.assertEqual(len(history), 1)
+        self.assertEqual(len(history), 2)
+        self.assertEqual(environment._step_count, 2)
+        self.assertEqual(environment._simulation_time, 2e-6)
+        self.assertIn("Iteração PPO 1/2 iniciada", output.getvalue())
+        self.assertIn("Iteração PPO 2/2 iniciada", output.getvalue())
+        self.assertNotIn("Episódio 1/2 iniciado", output.getvalue())
+        self.assertLess(
+            output.getvalue().index("Rollout: 2/2"),
+            output.getvalue().index("Episódio de simulação 2"),
+        )
+        self.assertLess(
+            output.getvalue().index("Iteração PPO 1/2 | PPO epoch 2/2"),
+            output.getvalue().index("Iteração PPO 2/2 iniciada"),
+        )
+        self.assertLess(
+            output.getvalue().index("Iteração PPO 2/2 iniciada"),
+            output.getvalue().index("Episódio de simulação 2"),
+        )
+        self.assertLess(
+            output.getvalue().index("Episódio de simulação 2"),
+            output.getvalue().index("Iteração PPO 2/2 | Rollout: 1/2"),
+        )
+        self.assertNotIn("Episódio de simulação 3", output.getvalue())
         self.assertTrue(all(value == value for value in history[0].values()))
         self.assertGreaterEqual(history[0]["lambda_1"], 0.0)
         self.assertGreaterEqual(history[0]["lambda_2"], 0.0)

@@ -16,7 +16,7 @@ from src.MMCEnv import MMCEnv
 from src.ppo_eal_networks import FlexibleActor, MLPActorBackbone
 
 
-REFERENCE_AMPLITUDE = 50.0
+REFERENCE_AMPLITUDE = 100.0
 REFERENCE_FREQUENCY = 60.0
 REFERENCE_PHASE_DEGREES = 60.0
 VALIDATION_DURATION = 0.1
@@ -130,6 +130,7 @@ def get_num_phases(checkpoint, model_path):
 def main():
     """Load the latest agent, simulate 0.1 seconds, and plot the results."""
     model_path = find_latest_model()
+    #model_path = "../models/ppo_eal_mmc_monofasico_20261127_141349_default.pt"
     print(f"Modelo selecionado: {model_path}", flush=True)
 
     checkpoint = torch.load(model_path, map_location="cpu", weights_only=False)

@@ -3,6 +3,7 @@
 from datetime import datetime
 from functools import partial
 from pathlib import Path
+import random
 
 import numpy as np
 import torch
@@ -14,6 +15,7 @@ from src.ppo_eal_training import PPOEALTrainer
 
 
 PROJECT_DIRECTORY = Path(__file__).resolve().parent
+SEED = 42
 
 # Parametros eletricos do MMC
 NUM_PHASES = 1
@@ -28,14 +30,16 @@ CURRENT_BASE = 100 #325.0
 VOLTAGE_BASE = DC_LINK_VOLTAGE / NUM_SUBMODULES_PER_ARM
 
 # Referencias de corrente em amperes
-REFERENCE_AMPLITUDE = 100.0
-REFERENCE_FREQUENCY = 60.0
-REFERENCE_AMPLITUDE_RANGE = (20.0, 150.0)
-REFERENCE_FREQUENCY_RANGE = (45.0, 70.0)
-REFERENCE_PHASE_RANGE = (0.0, 2 * np.pi)
+REFERENCE_AMPLITUDE = 100.0 # usado apenas na validação de 0.1 s, durante o treinamento a referencia é randomizada
+REFERENCE_FREQUENCY = 60.0  #usado apenas na validação de 0.1 s, durante o treinamento a referencia é randomizada
+REFERENCE_AMPLITUDE_RANGE = (99.99, 100.01)
+REFERENCE_FREQUENCY_RANGE = (59.99, 60.01)
+REFERENCE_PHASE_RANGE = (0.0, 0.001)
 
 # Configuracao da simulacao e seguranca
-TRAINING_EPISODES = 1000
+TRAINING_EPISODES = 3000
+SIMULATION_TIME_STEP = 1e-6
+CONTROL_SUBSTEPS = 50
 VALIDATION_DURATION = 0.1
 ENABLE_VOLTAGE_RIPPLE_COST = False
 ENABLE_CIRCULATING_CURRENT_COST = False
@@ -72,6 +76,21 @@ ROLLOUT_LOG_INTERVAL = 100
 MINIBATCH_LOG_INTERVAL = 10
 
 
+def set_random_seed(seed):
+    """Seed Python, NumPy, and PyTorch random number generators.
+
+    Args:
+        seed: Integer seed used for reproducible random-number generation.
+    """
+    random.seed(seed)
+    np.random.seed(seed)
+    torch.manual_seed(seed)
+    if torch.cuda.is_available():
+        torch.cuda.manual_seed_all(seed)
+    torch.backends.cudnn.deterministic = True
+    torch.backends.cudnn.benchmark = False
+
+
 def enabled_costs():
     """Return the active constraint-cost switches in PPO-EAL cost order."""
     return (
@@ -82,6 +101,8 @@ def enabled_costs():
 
 def create_mmc_env(
     episode_duration=0.1,
+    time_step=SIMULATION_TIME_STEP,
+    control_substeps=CONTROL_SUBSTEPS,
     num_phases=NUM_PHASES,
     num_submodules_per_arm=NUM_SUBMODULES_PER_ARM,
     dc_link_voltage=DC_LINK_VOLTAGE,
@@ -101,6 +122,8 @@ def create_mmc_env(
     """Create an MMC environment using the configured physical limits."""
     return MMCEnv(
         episode_duration=episode_duration,
+        time_step=time_step,
+        control_substeps=control_substeps,
         num_phases=num_phases,
         num_submodules_per_arm=num_submodules_per_arm,
         dc_link_voltage=dc_link_voltage,
@@ -116,6 +139,20 @@ def create_mmc_env(
         ),
         voltage_ripple_limit=voltage_ripple_limit,
         circulating_current_limit_pu=circulating_current_limit_pu,
+    )
+
+
+def create_training_env():
+    """Create an MMC environment with one physical episode per PPO rollout."""
+    control_interval = SIMULATION_TIME_STEP * CONTROL_SUBSTEPS
+    episode_duration = (
+        PPO_HYPERPARAMETERS["rollout_steps"] * control_interval
+    )
+    return create_mmc_env(
+        episode_duration=episode_duration,
+        time_step=SIMULATION_TIME_STEP,
+        control_substeps=CONTROL_SUBSTEPS,
+        num_phases=NUM_PHASES,
     )
 
 
@@ -240,6 +277,7 @@ def save_trained_network(trainer, completed_iterations):
         {
             "timestamp": timestamp,
             "episode": completed_iterations,
+            "seed": SEED,
             "actor": trainer.actor.state_dict(),
             "critics": trainer.critics.state_dict(),
             "ppo_hyperparameters": trainer.hyperparameters,
@@ -289,6 +327,8 @@ def validate_saved_actor(model_path):
         Dictionary containing summary validation metrics.
     """
     checkpoint = torch.load(model_path, map_location="cpu", weights_only=False)
+    seed = checkpoint.get("seed", SEED)
+    set_random_seed(seed)
     num_phases = checkpoint.get("num_phases", NUM_PHASES)
     validation_env = create_mmc_env(
         episode_duration=VALIDATION_DURATION,
@@ -332,6 +372,7 @@ def validate_saved_actor(model_path):
     actor.eval()
 
     observation, _ = validation_env.reset(
+        seed=seed,
         options={"current_reference": reference(0.0)}
     )
     rewards = []
@@ -386,12 +427,15 @@ def validate_saved_actor(model_path):
 
 def main():
     """Train the PPO-EAL agent, save it, and validate it from disk."""
-    training_env = create_mmc_env(num_phases=NUM_PHASES)
+    set_random_seed(SEED)
+    training_env = create_training_env()
+    training_env.reset(seed=SEED)
     reference = RandomizedPhaseReference(
         num_phases=NUM_PHASES,
         amplitude_range=REFERENCE_AMPLITUDE_RANGE,
         frequency_range=REFERENCE_FREQUENCY_RANGE,
         phase_range=REFERENCE_PHASE_RANGE,
+        random_generator=np.random.default_rng(SEED),
     )
     trainer = PPOEALTrainer(
         env=training_env,
