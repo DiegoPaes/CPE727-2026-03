@@ -11,15 +11,24 @@ project_directory = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(project_directory))
 
 import src.MMC_equations as mmc
-from main import PPO_HYPERPARAMETERS
-from src.MMCEnv import MMCEnv
+from main import (
+    ARM_INDUCTANCE,
+    ARM_RESISTANCE,
+    CAPACITANCE,
+    CURRENT_BASE,
+    DC_LINK_VOLTAGE,
+    FILTER_INDUCTANCE,
+    FILTER_RESISTANCE,
+    PPO_HYPERPARAMETERS,
+    SEED,
+    VOLTAGE_BASE,
+    balanced_phase_reference,
+    create_validation_env,
+    set_random_seed,
+)
 from src.ppo_eal_networks import FlexibleActor, MLPActorBackbone
 
-
-REFERENCE_AMPLITUDE = 100.0
-REFERENCE_FREQUENCY = 60.0
-REFERENCE_PHASE_DEGREES = 60.0
-VALIDATION_DURATION = 0.1
+USE_MAIN_ELECTRICAL_PARAMETERS = True # define se os parâmetros elétricos devem ser carregados de main.py ou do checkpoint do modelo salvo
 
 
 def find_latest_model():
@@ -41,27 +50,29 @@ def find_latest_model():
     return max(model_files, key=lambda path: path.stat().st_mtime)
 
 
-def balanced_phase_reference(time, amplitude, frequency, num_phases):
-    """Generate balanced instantaneous current references for all phases.
-
-    The common phase offset is configured by REFERENCE_PHASE_DEGREES.
+def apply_main_electrical_parameters(checkpoint):
+    """Return a checkpoint copy configured with electrical values from main.py.
 
     Args:
-        time: Current simulation time in seconds.
-        amplitude: Peak phase-current magnitude in amperes.
-        frequency: Fundamental frequency in hertz.
-        num_phases: Number of phase references to generate.
+        checkpoint: Loaded model checkpoint dictionary.
 
     Returns:
-        NumPy vector containing one current reference per phase.
+        Checkpoint copy with electrical parameters from main.py.
     """
-    angular_frequency = 2 * np.pi * frequency
-    phase_angles = -2 * np.pi * np.arange(num_phases) / num_phases
-    return amplitude * np.sin(
-        phase_angles
-        + np.deg2rad(REFERENCE_PHASE_DEGREES)
-        + angular_frequency * time
+    validation_checkpoint = checkpoint.copy()
+    validation_checkpoint.update(
+        {
+            "dc_link_voltage": DC_LINK_VOLTAGE,
+            "capacitance": CAPACITANCE,
+            "arm_resistance": ARM_RESISTANCE,
+            "arm_inductance": ARM_INDUCTANCE,
+            "filter_resistance": FILTER_RESISTANCE,
+            "filter_inductance": FILTER_INDUCTANCE,
+            "current_base": CURRENT_BASE,
+            "voltage_base": VOLTAGE_BASE,
+        }
     )
+    return validation_checkpoint
 
 
 def get_num_phases(checkpoint, model_path):
@@ -134,14 +145,14 @@ def main():
     print(f"Modelo selecionado: {model_path}", flush=True)
 
     checkpoint = torch.load(model_path, map_location="cpu", weights_only=False)
+    seed = checkpoint.get("seed", SEED)
+    set_random_seed(seed)
     observation_dim = int(checkpoint["observation_dim"])
     num_submodules = int(checkpoint["num_submodules"])
     num_phases = get_num_phases(checkpoint, model_path)
     hyperparameters = checkpoint.get(
         "ppo_hyperparameters", PPO_HYPERPARAMETERS
     )
-    amplitude = REFERENCE_AMPLITUDE
-    frequency = REFERENCE_FREQUENCY
 
     actor = FlexibleActor(
         num_submodules,
@@ -155,22 +166,18 @@ def main():
     actor.load_state_dict(checkpoint["actor"])
     actor.eval()
 
-    env = MMCEnv(
-        episode_duration=VALIDATION_DURATION,
-        num_phases=num_phases,
-        include_current_reference_in_observation=checkpoint.get(
-            "include_current_reference_in_observation",
-            observation_dim == 3 * num_phases + num_submodules,
-        ),
-        voltage_ripple_limit=checkpoint.get("voltage_ripple_limit", 0.01),
-        circulating_current_limit_pu=checkpoint.get(
-            "circulating_current_limit_pu", 0.05
-        ),
-    )
+    if USE_MAIN_ELECTRICAL_PARAMETERS:
+        checkpoint = apply_main_electrical_parameters(checkpoint)
+        print("Parâmetros elétricos carregados de main.py", flush=True)
+    else:
+        print("Parâmetros elétricos carregados do checkpoint", flush=True)
+
+    env = create_validation_env(checkpoint)
     observation, _ = env.reset(
+        seed=seed,
         options={
             "current_reference": balanced_phase_reference(
-                0.0, amplitude, frequency, num_phases
+                0.0, num_phases=num_phases
             )
         }
     )
@@ -179,6 +186,7 @@ def main():
     phase_outputs = []
     references = []
     costs = []
+    rewards = []
     capacitor_voltage_ripples = []
 
     total_control_steps = env.episode_steps
@@ -189,7 +197,7 @@ def main():
             sample_time = env._simulation_time
             env.set_current_reference(
                 balanced_phase_reference(
-                    sample_time, amplitude, frequency, num_phases
+                    sample_time, num_phases=num_phases
                 )
             )
 
@@ -199,13 +207,14 @@ def main():
             action, _, _ = actor.get_action_and_value(state, action=None)
             action_array = action.detach().cpu().numpy()
 
-            observation, _, terminated, truncated, info = env.step(
+            observation, reward, terminated, truncated, info = env.step(
                 action_array
             )
             sample_times.append(info["time"])
             phase_outputs.append(info["phase_outputs"])
             references.append(info["current_reference"])
             costs.append(info["costs"])
+            rewards.append(float(reward))
 
             capacitor_voltages = env._state[:env.num_cells]
             capacitor_voltage_ripples.append(
@@ -246,6 +255,26 @@ def main():
     tracking_errors = references - load_currents
 
     rms_tracking_error = np.sqrt(np.mean(tracking_errors ** 2, axis=0))
+    print(
+        "Recompensa média: "
+        f"{np.mean(rewards):.6f}",
+        flush=True,
+    )
+    print(
+        "RMS do erro de rastreamento: "
+        f"{np.sqrt(np.mean(tracking_errors ** 2)):.6f} A",
+        flush=True,
+    )
+    print(
+        "Custo médio de ripple: "
+        f"{np.mean(costs[:, 0]):.6f}",
+        flush=True,
+    )
+    print(
+        "Custo médio da corrente circulante: "
+        f"{np.mean(costs[:, 1]):.6f}",
+        flush=True,
+    )
     print(
         "Erro RMS por fase (A): "
         + ", ".join(

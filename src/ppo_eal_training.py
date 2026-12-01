@@ -217,6 +217,8 @@ class PPOEALTrainer:
             "gae_lambda",
             "ppo_clip_epsilon",
             "advantage_norm_epsilon",
+            "entropy_coefficient",
+            "target_kl",
             "rollout_steps",
             "ppo_epochs",
             "minibatch_size",
@@ -239,6 +241,14 @@ class PPOEALTrainer:
             raise ValueError("ppo_epochs must be a positive integer")
         if not isinstance(minibatch_size, int) or minibatch_size <= 0:
             raise ValueError("minibatch_size must be a positive integer")
+        entropy_coefficient = float(hyperparameters["entropy_coefficient"])
+        if not np.isfinite(entropy_coefficient) or entropy_coefficient < 0:
+            raise ValueError("entropy_coefficient must be finite and non-negative")
+        target_kl = hyperparameters["target_kl"]
+        if target_kl is not None:
+            target_kl = float(target_kl)
+            if not np.isfinite(target_kl) or target_kl <= 0:
+                raise ValueError("target_kl must be finite and positive or None")
 
         self.env = env
         self.num_phases = getattr(self.env, "num_phases", 3)
@@ -247,6 +257,8 @@ class PPOEALTrainer:
         self.rollout_steps = rollout_steps
         self.ppo_epochs = ppo_epochs
         self.minibatch_size = minibatch_size
+        self.entropy_coefficient = entropy_coefficient
+        self.target_kl = target_kl
         self.device = torch.device(
             device if device is not None else (
                 "cuda" if torch.cuda.is_available() else "cpu"
@@ -491,8 +503,15 @@ class PPOEALTrainer:
             rollout[f"adv_{objective}"] = rollout["advantages"][:, objective_index]
         mean_costs = np.mean(rollout_costs, axis=0)
         lambdas = self.lagrange_manager.update(mean_costs)
-        loss_totals = {"actor_loss": 0.0, "critic_loss": 0.0}
+        loss_totals = {
+            "actor_loss": 0.0,
+            "critic_loss": 0.0,
+            "entropy": 0.0,
+            "approx_kl": 0.0,
+        }
         update_count = 0
+        metric_count = 0
+        kl_early_stopped = False
 
         for epoch_index in range(1, self.ppo_epochs + 1):
             if minibatch_log_interval > 0:
@@ -506,14 +525,32 @@ class PPOEALTrainer:
                 rollout, self.minibatch_size
             ):
                 minibatch_count += 1
-                _, log_probs_new, _ = self.actor.get_action_and_value(
+                _, log_probs_new, entropy = self.actor.get_action_and_value(
                     batch["states"], batch["actions"]
                 )
+                log_ratio = log_probs_new - batch["log_probs"]
+                approx_kl = (
+                    torch.exp(log_ratio) - 1.0 - log_ratio
+                ).mean()
+                mean_entropy = entropy.mean()
+                loss_totals["approx_kl"] += float(approx_kl.detach())
+                loss_totals["entropy"] += float(mean_entropy.detach())
+                metric_count += 1
+                if (
+                    self.target_kl is not None
+                    and float(approx_kl.detach()) > self.target_kl
+                ):
+                    kl_early_stopped = True
+                    break
+
                 actor_loss, _ = self.eal_loss(
                     log_probs_new,
                     batch["log_probs"],
                     batch["advantages"],
                     lambdas,
+                )
+                actor_loss = (
+                    actor_loss - self.entropy_coefficient * mean_entropy
                 )
                 self.actor_optimizer.zero_grad()
                 actor_loss.backward()
@@ -545,6 +582,8 @@ class PPOEALTrainer:
                         f"{self.ppo_epochs} | Mini-batch {minibatch_count}",
                         flush=True,
                     )
+            if kl_early_stopped:
+                break
 
         return {
             "rollout_reward": float(np.mean(rollout_rewards)),
@@ -554,6 +593,9 @@ class PPOEALTrainer:
             "lambda_2": float(lambdas[1]),
             "actor_loss": loss_totals["actor_loss"] / update_count,
             "critic_loss": loss_totals["critic_loss"] / update_count,
+            "entropy": loss_totals["entropy"] / metric_count,
+            "approx_kl": loss_totals["approx_kl"] / metric_count,
+            "kl_early_stopped": kl_early_stopped,
         }
 
     def train(
@@ -604,7 +646,10 @@ class PPOEALTrainer:
                     f"J_C1: {metrics['mean_cost_1']:.4f} | "
                     f"J_C2: {metrics['mean_cost_2']:.4f} | "
                     f"Lambdas: [{metrics['lambda_1']:.3f}, "
-                    f"{metrics['lambda_2']:.3f}]",
+                    f"{metrics['lambda_2']:.3f}] | "
+                    f"Entropia: {metrics['entropy']:.4f} | "
+                    f"KL: {metrics['approx_kl']:.5f} | "
+                    f"Parada KL: {metrics['kl_early_stopped']}",
                     flush=True,
                 )
             if (

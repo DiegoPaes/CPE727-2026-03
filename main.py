@@ -10,7 +10,11 @@ import torch
 from torch import nn
 
 from src.MMCEnv import MMCEnv
-from src.ppo_eal_networks import FlexibleActor, MLPActorBackbone
+from src.ppo_eal_networks import (
+    FlexibleActor,
+    MLPActorBackbone,
+    UnifiedCritics,
+)
 from src.ppo_eal_training import PPOEALTrainer
 
 
@@ -21,7 +25,7 @@ SEED = 42
 NUM_PHASES = 1
 NUM_SUBMODULES_PER_ARM = 10
 DC_LINK_VOLTAGE = 8e3
-CAPACITANCE = 1e2
+CAPACITANCE = 1e-3
 ARM_RESISTANCE = 0.01
 ARM_INDUCTANCE = 1e-6
 FILTER_RESISTANCE = 20.0
@@ -30,44 +34,53 @@ CURRENT_BASE = 100 #325.0
 VOLTAGE_BASE = DC_LINK_VOLTAGE / NUM_SUBMODULES_PER_ARM
 
 # Referencias de corrente em amperes
-REFERENCE_AMPLITUDE = 100.0 # usado apenas na validação de 0.1 s, durante o treinamento a referencia é randomizada
+REFERENCE_AMPLITUDE = 70.0 # usado apenas na validação de 0.1 s, durante o treinamento a referencia é randomizada
 REFERENCE_FREQUENCY = 60.0  #usado apenas na validação de 0.1 s, durante o treinamento a referencia é randomizada
+REFERENCE_PHASE_DEGREES = 230.0
 REFERENCE_AMPLITUDE_RANGE = (99.99, 100.01)
 REFERENCE_FREQUENCY_RANGE = (59.99, 60.01)
 REFERENCE_PHASE_RANGE = (0.0, 0.001)
 
 # Configuracao da simulacao e seguranca
-TRAINING_EPISODES = 3000
+TRAINING_EPISODES = 2000
 SIMULATION_TIME_STEP = 1e-6
 CONTROL_SUBSTEPS = 50
 VALIDATION_DURATION = 0.1
 ENABLE_VOLTAGE_RIPPLE_COST = False
-ENABLE_CIRCULATING_CURRENT_COST = False
-INCLUDE_CURRENT_REFERENCE_IN_OBSERVATION = False
+ENABLE_CIRCULATING_CURRENT_COST = True
+INCLUDE_CURRENT_REFERENCE_IN_OBSERVATION = True
 VOLTAGE_RIPPLE_LIMIT = 0.5
 CIRCULATING_CURRENT_LIMIT_PU = 1.0
+PRETRAINED_MODEL_PATH = (
+    PROJECT_DIRECTORY
+    / "models"
+    / "ppo_eal_mmc_monofasico_20261129_172753_basic.pt"
+)
+# PRETRAINED_MODEL_PATH = None  # descomente para treinar do zero
 
 # Hiperparametros do modelo PPO-EAL
 PPO_HYPERPARAMETERS = {
     "actor_depth": 5,
     "actor_width": 256,
-    "actor_learning_rate": 1e-3,
+    "actor_learning_rate": 2e-4,#5e-4,
     "actor_activation": nn.ReLU,
     "critic_depth": 3,
     "critic_width": 256,
-    "critic_learning_rate": 1e-2,
+    "critic_learning_rate": 1e-3,
     "critic_activation": nn.ReLU,
     "lambda_initial_value": 0.0,
-    "lambda_learning_rate": 1e-2,
-    "lambda_momentum": 0.1,
-    "cost_tolerances": (0.1, 0.1),
+    "lambda_learning_rate": 5e-4, #1e-2,
+    "lambda_momentum": 0.05, #0.1,
+    "cost_tolerances": (0.1, 0.25), # percentual de tolerancia para cada custo dentro de um rollout (ripple e corrente circulante)
     "beta_penalty": 1.0,
     "gamma": 0.99,
     "gae_lambda": 0.95,
     "ppo_clip_epsilon": 0.2,
     "advantage_norm_epsilon": 1e-8,
+    "entropy_coefficient": 1e-2,#1e-3,
+    "target_kl": 0.01, #0.03,
     "rollout_steps": 800,
-    "ppo_epochs": 10,
+    "ppo_epochs": 5,
     "minibatch_size": 800,
 }
 CHECKPOINT_INTERVAL = 50
@@ -169,7 +182,9 @@ def balanced_phase_reference(time, num_phases=NUM_PHASES):
     angular_frequency = 2 * np.pi * REFERENCE_FREQUENCY
     phase_angles = -2 * np.pi * np.arange(num_phases) / num_phases
     return REFERENCE_AMPLITUDE * np.sin(
-        angular_frequency * time + phase_angles
+        angular_frequency * time
+        + np.deg2rad(REFERENCE_PHASE_DEGREES)
+        + phase_angles
     )
 
 
@@ -290,6 +305,7 @@ def save_trained_network(trainer, completed_iterations):
             "previous_costs": trainer.lagrange_manager.prev_j_costs,
             "reference_amplitude": REFERENCE_AMPLITUDE,
             "reference_frequency": REFERENCE_FREQUENCY,
+            "reference_phase_degrees": REFERENCE_PHASE_DEGREES,
             "reference_amplitude_range": REFERENCE_AMPLITUDE_RANGE,
             "reference_frequency_range": REFERENCE_FREQUENCY_RANGE,
             "reference_phase_range": REFERENCE_PHASE_RANGE,
@@ -317,6 +333,45 @@ def save_trained_network(trainer, completed_iterations):
     return model_path
 
 
+def create_validation_env(checkpoint):
+    """Create the validation environment from saved model configuration.
+
+    Args:
+        checkpoint: Loaded model checkpoint dictionary.
+
+    Returns:
+        MMC environment configured for the validation episode.
+    """
+    return create_mmc_env(
+        episode_duration=VALIDATION_DURATION,
+        num_phases=checkpoint.get("num_phases", NUM_PHASES),
+        num_submodules_per_arm=checkpoint.get(
+            "num_submodules_per_arm", NUM_SUBMODULES_PER_ARM
+        ),
+        dc_link_voltage=checkpoint.get("dc_link_voltage", DC_LINK_VOLTAGE),
+        capacitance=checkpoint.get("capacitance", CAPACITANCE),
+        arm_resistance=checkpoint.get("arm_resistance", ARM_RESISTANCE),
+        arm_inductance=checkpoint.get("arm_inductance", ARM_INDUCTANCE),
+        filter_resistance=checkpoint.get(
+            "filter_resistance", FILTER_RESISTANCE
+        ),
+        filter_inductance=checkpoint.get(
+            "filter_inductance", FILTER_INDUCTANCE
+        ),
+        current_base=checkpoint.get("current_base", CURRENT_BASE),
+        voltage_base=checkpoint.get("voltage_base", VOLTAGE_BASE),
+        include_current_reference_in_observation=checkpoint.get(
+            "include_current_reference_in_observation", True
+        ),
+        voltage_ripple_limit=checkpoint.get(
+            "voltage_ripple_limit", VOLTAGE_RIPPLE_LIMIT
+        ),
+        circulating_current_limit_pu=checkpoint.get(
+            "circulating_current_limit_pu", CIRCULATING_CURRENT_LIMIT_PU
+        ),
+    )
+
+
 def validate_saved_actor(model_path):
     """Reload a trained actor and run one 0.1-second inference-only simulation.
 
@@ -330,30 +385,7 @@ def validate_saved_actor(model_path):
     seed = checkpoint.get("seed", SEED)
     set_random_seed(seed)
     num_phases = checkpoint.get("num_phases", NUM_PHASES)
-    validation_env = create_mmc_env(
-        episode_duration=VALIDATION_DURATION,
-        num_phases=num_phases,
-        num_submodules_per_arm=checkpoint.get(
-            "num_submodules_per_arm", NUM_SUBMODULES_PER_ARM
-        ),
-        dc_link_voltage=checkpoint.get("dc_link_voltage", DC_LINK_VOLTAGE),
-        capacitance=checkpoint.get("capacitance", CAPACITANCE),
-        arm_resistance=checkpoint.get("arm_resistance", ARM_RESISTANCE),
-        arm_inductance=checkpoint.get("arm_inductance", ARM_INDUCTANCE),
-        filter_resistance=checkpoint.get("filter_resistance", FILTER_RESISTANCE),
-        filter_inductance=checkpoint.get("filter_inductance", FILTER_INDUCTANCE),
-        current_base=checkpoint.get("current_base", CURRENT_BASE),
-        voltage_base=checkpoint.get("voltage_base", VOLTAGE_BASE),
-        include_current_reference_in_observation=checkpoint.get(
-            "include_current_reference_in_observation", True
-        ),
-        voltage_ripple_limit=checkpoint.get(
-            "voltage_ripple_limit", VOLTAGE_RIPPLE_LIMIT
-        ),
-        circulating_current_limit_pu=checkpoint.get(
-            "circulating_current_limit_pu", CIRCULATING_CURRENT_LIMIT_PU
-        ),
-    )
+    validation_env = create_validation_env(checkpoint)
     reference = partial(balanced_phase_reference, num_phases=num_phases)
 
     hyperparameters = checkpoint.get(
@@ -425,11 +457,77 @@ def validate_saved_actor(model_path):
     return summary
 
 
+def load_pretrained_networks(actor, critics, model_path, env):
+    """Load actor and critic weights after checking environment dimensions.
+
+    Args:
+        actor: Actor configured for the active training environment.
+        critics: Unified critics configured for the active environment.
+        model_path: Checkpoint file containing saved actor and critic weights.
+        env: Training environment used to verify observation and action sizes.
+
+    Returns:
+        Loaded checkpoint dictionary.
+
+    Raises:
+        ValueError: Checkpoint metadata or required weights are missing.
+        RuntimeError: Saved weights do not match the network architectures.
+    """
+    checkpoint = torch.load(
+        model_path, map_location="cpu", weights_only=False
+    )
+    expected_dimensions = {
+        "num_phases": env.num_phases,
+        "observation_dim": env.observation_space.shape[0],
+        "num_submodules": env.action_space.nvec.size,
+    }
+    for key, expected_value in expected_dimensions.items():
+        saved_value = checkpoint.get(key)
+        if saved_value is not None and saved_value != expected_value:
+            raise ValueError(
+                f"Checkpoint {key} ({saved_value}) does not match "
+                f"training environment ({expected_value})"
+            )
+    for key in ("actor", "critics"):
+        if key not in checkpoint:
+            raise ValueError(f"Checkpoint does not contain {key} weights")
+
+    actor.load_state_dict(checkpoint["actor"])
+    critics.load_state_dict(checkpoint["critics"])
+    return checkpoint
+
+
 def main():
     """Train the PPO-EAL agent, save it, and validate it from disk."""
     set_random_seed(SEED)
     training_env = create_training_env()
     training_env.reset(seed=SEED)
+    actor = None
+    critics = None
+    if PRETRAINED_MODEL_PATH is not None:
+        actor = FlexibleActor(
+            training_env.action_space.nvec.size,
+            MLPActorBackbone(
+                training_env.observation_space.shape[0],
+                hidden_dims=[PPO_HYPERPARAMETERS["actor_width"]]
+                * PPO_HYPERPARAMETERS["actor_depth"],
+                activation_fn=PPO_HYPERPARAMETERS["actor_activation"],
+            ),
+        )
+        critics = UnifiedCritics(
+            training_env.observation_space.shape[0],
+            hidden_dims=[PPO_HYPERPARAMETERS["critic_width"]]
+            * PPO_HYPERPARAMETERS["critic_depth"],
+            activation_fn=PPO_HYPERPARAMETERS["critic_activation"],
+        )
+        load_pretrained_networks(
+            actor, critics, PRETRAINED_MODEL_PATH, training_env
+        )
+        print(
+            f"Inicializando ator e críticos com: {PRETRAINED_MODEL_PATH} "
+            "(otimizadores e multiplicadores de Lagrange serão reiniciados)",
+            flush=True,
+        )
     reference = RandomizedPhaseReference(
         num_phases=NUM_PHASES,
         amplitude_range=REFERENCE_AMPLITUDE_RANGE,
@@ -441,6 +539,8 @@ def main():
         env=training_env,
         hyperparameters=PPO_HYPERPARAMETERS,
         device=None,
+        actor=actor,
+        critics=critics,
         current_reference=reference,
         enabled_costs=enabled_costs(),
     )

@@ -24,8 +24,11 @@ from main import (
     PPO_HYPERPARAMETERS,
     RandomizedPhaseReference,
     create_training_env,
+    enabled_costs,
+    load_pretrained_networks,
     set_random_seed,
 )
+from ppo_eal_networks import FlexibleActor, MLPActorBackbone, UnifiedCritics
 from tests.validate_latest_mmc_agent import get_num_phases
 
 
@@ -47,6 +50,8 @@ TEST_HYPERPARAMETERS = {
     "gae_lambda": 0.95,
     "ppo_clip_epsilon": 0.2,
     "advantage_norm_epsilon": 1e-8,
+    "entropy_coefficient": 1e-3,
+    "target_kl": 0.03,
     "rollout_steps": 1,
     "ppo_epochs": 1,
     "minibatch_size": 1,
@@ -86,6 +91,63 @@ class PPOEALTrainingTests(unittest.TestCase):
             PPO_HYPERPARAMETERS["rollout_steps"]
             * environment.control_interval,
         )
+
+    def test_pretrained_network_weights_load_for_matching_environment(self):
+        """Load actor and critic weights when dimensions match."""
+        environment = MMCEnv(
+            num_phases=1,
+            control_substeps=1,
+            episode_duration=1e-6,
+        )
+        actor_arguments = (
+            environment.action_space.nvec.size,
+            MLPActorBackbone(
+                environment.observation_space.shape[0],
+                hidden_dims=[32, 32],
+                activation_fn=torch.nn.ReLU,
+            ),
+        )
+        source_actor = FlexibleActor(*actor_arguments)
+        target_actor = FlexibleActor(
+            environment.action_space.nvec.size,
+            MLPActorBackbone(
+                environment.observation_space.shape[0],
+                hidden_dims=[32, 32],
+                activation_fn=torch.nn.ReLU,
+            ),
+        )
+        critic_arguments = (
+            environment.observation_space.shape[0],
+            [16, 16],
+            torch.nn.ReLU,
+        )
+        source_critics = UnifiedCritics(*critic_arguments)
+        target_critics = UnifiedCritics(*critic_arguments)
+        checkpoint = {
+            "num_phases": environment.num_phases,
+            "observation_dim": environment.observation_space.shape[0],
+            "num_submodules": environment.action_space.nvec.size,
+            "actor": source_actor.state_dict(),
+            "critics": source_critics.state_dict(),
+        }
+
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            checkpoint_path = Path(temporary_directory) / "pretrained.pt"
+            torch.save(checkpoint, checkpoint_path)
+            load_pretrained_networks(
+                target_actor, target_critics, checkpoint_path, environment
+            )
+
+        for name, value in source_actor.state_dict().items():
+            self.assertTrue(torch.equal(value, target_actor.state_dict()[name]))
+        for name, value in source_critics.state_dict().items():
+            self.assertTrue(
+                torch.equal(value, target_critics.state_dict()[name])
+            )
+
+    def test_default_staged_training_uses_only_second_cost(self):
+        """Enable J_C2 while keeping J_C1 inactive for staged training."""
+        self.assertEqual(enabled_costs(), (False, True))
 
     def test_lagrange_update_uses_violation_and_cost_change(self):
         """Apply the projected update with the specified derivative term."""
@@ -468,6 +530,42 @@ class PPOEALTrainingTests(unittest.TestCase):
         self.assertTrue(all(value == value for value in history[0].values()))
         self.assertGreaterEqual(history[0]["lambda_1"], 0.0)
         self.assertGreaterEqual(history[0]["lambda_2"], 0.0)
+        self.assertGreater(history[0]["entropy"], 0.0)
+        self.assertGreaterEqual(history[0]["approx_kl"], 0.0)
+        self.assertFalse(history[0]["kl_early_stopped"])
+
+    def test_target_kl_stops_remaining_ppo_epochs(self):
+        """Stop actor/critic updates when joint policy KL exceeds its target."""
+        set_random_seed(17)
+        environment = MMCEnv(
+            num_phases=1, control_substeps=1, episode_duration=2e-6
+        )
+        trainer = PPOEALTrainer(
+            env=environment,
+            hyperparameters=test_hyperparameters(
+                actor_learning_rate=0.05,
+                rollout_steps=2,
+                ppo_epochs=4,
+                minibatch_size=2,
+                target_kl=1e-12,
+            ),
+            enabled_costs=(False, False),
+            current_reference=[50.0],
+        )
+
+        with patch.object(
+            trainer.eal_loss,
+            "forward",
+            wraps=trainer.eal_loss.forward,
+        ) as loss_forward:
+            metrics = trainer.train_iteration(
+                rollout_log_interval=0,
+                minibatch_log_interval=0,
+            )
+
+        self.assertTrue(metrics["kl_early_stopped"])
+        self.assertGreater(metrics["approx_kl"], 1e-12)
+        self.assertLess(loss_forward.call_count, trainer.ppo_epochs)
 
 
 if __name__ == "__main__":
