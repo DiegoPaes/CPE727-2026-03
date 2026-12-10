@@ -145,9 +145,9 @@ class PPOEALTrainingTests(unittest.TestCase):
                 torch.equal(value, target_critics.state_dict()[name])
             )
 
-    def test_default_staged_training_uses_only_second_cost(self):
-        """Enable J_C2 while keeping J_C1 inactive for staged training."""
-        self.assertEqual(enabled_costs(), (False, True))
+    def test_default_training_enables_both_constraint_costs(self):
+        """Enable both ripple and circulating-current constraints."""
+        self.assertEqual(enabled_costs(), (True, True))
 
     def test_lagrange_update_uses_violation_and_cost_change(self):
         """Apply the projected update with the specified derivative term."""

@@ -230,10 +230,24 @@ class MMCEnv(gym.Env):
         max_circulating_current_2h_pu = (
             max_circulating_current_2h / self.current_base
         )
-        cost_ripple = float(voltage_ripple > self.voltage_ripple_limit)
-        cost_circulating_current = float(
-            max_circulating_current_2h_pu > self.circulating_current_limit_pu
-        )
+        if self.voltage_ripple_limit == 0:
+            cost_ripple = float(voltage_ripple > 0)
+        else:
+            cost_ripple = max(
+                0.0,
+                voltage_ripple / self.voltage_ripple_limit - 1.0,
+            )
+        if self.circulating_current_limit_pu == 0:
+            cost_circulating_current = float(
+                max_circulating_current_2h_pu > 0
+            )
+        else:
+            cost_circulating_current = max(
+                0.0,
+                max_circulating_current_2h_pu
+                / self.circulating_current_limit_pu
+                - 1.0,
+            )
 
         observation = self._get_observation(reference, tracking_error)
         truncated = self._step_count >= self.episode_steps

@@ -140,8 +140,8 @@ def get_num_phases(checkpoint, model_path):
 
 def main():
     """Load the latest agent, simulate 0.1 seconds, and plot the results."""
-    model_path = find_latest_model()
-    #model_path = "../models/ppo_eal_mmc_monofasico_20261127_141349_default.pt"
+    # model_path = find_latest_model()
+    model_path = "../models/ppo_eal_mmc_monofasico_20261210_003751.pt"
     print(f"Modelo selecionado: {model_path}", flush=True)
 
     checkpoint = torch.load(model_path, map_location="cpu", weights_only=False)

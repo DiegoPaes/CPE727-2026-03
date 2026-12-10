@@ -25,9 +25,9 @@ SEED = 42
 NUM_PHASES = 1
 NUM_SUBMODULES_PER_ARM = 10
 DC_LINK_VOLTAGE = 8e3
-CAPACITANCE = 1e-3
+CAPACITANCE = 1e-2
 ARM_RESISTANCE = 0.01
-ARM_INDUCTANCE = 1e-6
+ARM_INDUCTANCE = 5e-3
 FILTER_RESISTANCE = 20.0
 FILTER_INDUCTANCE = FILTER_RESISTANCE * 1e-3
 CURRENT_BASE = 100 #325.0
@@ -42,36 +42,45 @@ REFERENCE_FREQUENCY_RANGE = (59.99, 60.01)
 REFERENCE_PHASE_RANGE = (0.0, 0.001)
 
 # Configuracao da simulacao e seguranca
-TRAINING_EPISODES = 2000
+TRAINING_EPISODES = 3000
 SIMULATION_TIME_STEP = 1e-6
 CONTROL_SUBSTEPS = 50
 VALIDATION_DURATION = 0.1
-ENABLE_VOLTAGE_RIPPLE_COST = False
-ENABLE_CIRCULATING_CURRENT_COST = True
+ENABLE_VOLTAGE_RIPPLE_COST = True
+ENABLE_CIRCULATING_CURRENT_COST = False
+ENABLE_LOAD_PRE_TRAINED_LAMBDAS = True
 INCLUDE_CURRENT_REFERENCE_IN_OBSERVATION = True
-VOLTAGE_RIPPLE_LIMIT = 0.5
-CIRCULATING_CURRENT_LIMIT_PU = 1.0
+VOLTAGE_RIPPLE_LIMIT = 0.04
+CIRCULATING_CURRENT_LIMIT_PU = 0.04
 PRETRAINED_MODEL_PATH = (
     PROJECT_DIRECTORY
     / "models"
-    / "ppo_eal_mmc_monofasico_20261129_172753_basic.pt"
+    # / "ppo_eal_mmc_monofasico_20261201_233257.pt"
+    / "ppo_eal_mmc_monofasico_20261129_172753_basic.pt" # esse funciona muito bem
+    #/ "ppo_eal_mmc_monofasico_20261209_135957.pt" 
+    # / "ppo_eal_mmc_monofasico_20261210_003751.pt"
 )
+# PRETRAINED_MODEL_PATH = (
+#     PROJECT_DIRECTORY
+#     / "checkpoints"
+#     / "ppo_eal_iteration_0750.pt"
+# )
 # PRETRAINED_MODEL_PATH = None  # descomente para treinar do zero
 
 # Hiperparametros do modelo PPO-EAL
 PPO_HYPERPARAMETERS = {
     "actor_depth": 5,
     "actor_width": 256,
-    "actor_learning_rate": 2e-4,#5e-4,
+    "actor_learning_rate": 5e-5,#1e-4,
     "actor_activation": nn.ReLU,
     "critic_depth": 3,
     "critic_width": 256,
-    "critic_learning_rate": 1e-3,
+    "critic_learning_rate": 5e-4, #1e-3
     "critic_activation": nn.ReLU,
-    "lambda_initial_value": 0.0,
-    "lambda_learning_rate": 5e-4, #1e-2,
+    "lambda_initial_value": 3.0,
+    "lambda_learning_rate": 2e-4, #1e-2,
     "lambda_momentum": 0.05, #0.1,
-    "cost_tolerances": (0.1, 0.25), # percentual de tolerancia para cada custo dentro de um rollout (ripple e corrente circulante)
+    "cost_tolerances": (0.01, 0.01), # excesso relativo medio tolerado por rollout (ripple e corrente circulante)
     "beta_penalty": 1.0,
     "gamma": 0.99,
     "gae_lambda": 0.95,
@@ -80,7 +89,7 @@ PPO_HYPERPARAMETERS = {
     "entropy_coefficient": 1e-2,#1e-3,
     "target_kl": 0.01, #0.03,
     "rollout_steps": 800,
-    "ppo_epochs": 5,
+    "ppo_epochs": 10,
     "minibatch_size": 800,
 }
 CHECKPOINT_INTERVAL = 50
@@ -497,6 +506,40 @@ def load_pretrained_networks(actor, critics, model_path, env):
     return checkpoint
 
 
+def load_pre_trained_lambdas(trainer, checkpoint):
+    """Load saved Lagrange multipliers into the active constraint manager.
+
+    Args:
+        trainer: PPO-EAL trainer containing the active Lagrange manager.
+        checkpoint: Pre-trained model checkpoint containing saved lambdas.
+
+    Raises:
+        ValueError: The lambda values are missing, malformed, or inconsistent
+            with the number of active constraint entries.
+    """
+    if "lambdas" not in checkpoint:
+        raise ValueError("Pre-trained checkpoint does not contain lambdas")
+
+    saved_lambdas = torch.as_tensor(
+        checkpoint["lambdas"], dtype=torch.float32
+    ).detach().cpu().reshape(-1)
+    expected_count = len(trainer.enabled_costs)
+    if saved_lambdas.numel() != expected_count:
+        raise ValueError(
+            f"Checkpoint lambdas ({saved_lambdas.numel()}) do not match "
+            f"the training constraints ({expected_count})"
+        )
+    if not torch.isfinite(saved_lambdas).all():
+        raise ValueError("Pre-trained lambdas must contain finite values")
+
+    enabled_mask = torch.as_tensor(
+        trainer.enabled_costs, dtype=torch.bool
+    )
+    trainer.lagrange_manager.lambdas = (
+        torch.clamp(saved_lambdas, min=0.0) * enabled_mask
+    )
+
+
 def main():
     """Train the PPO-EAL agent, save it, and validate it from disk."""
     set_random_seed(SEED)
@@ -504,6 +547,7 @@ def main():
     training_env.reset(seed=SEED)
     actor = None
     critics = None
+    pretrained_checkpoint = None
     if PRETRAINED_MODEL_PATH is not None:
         actor = FlexibleActor(
             training_env.action_space.nvec.size,
@@ -520,7 +564,7 @@ def main():
             * PPO_HYPERPARAMETERS["critic_depth"],
             activation_fn=PPO_HYPERPARAMETERS["critic_activation"],
         )
-        load_pretrained_networks(
+        pretrained_checkpoint = load_pretrained_networks(
             actor, critics, PRETRAINED_MODEL_PATH, training_env
         )
         print(
@@ -544,6 +588,17 @@ def main():
         current_reference=reference,
         enabled_costs=enabled_costs(),
     )
+    if ENABLE_LOAD_PRE_TRAINED_LAMBDAS:
+        if pretrained_checkpoint is None:
+            raise ValueError(
+                "ENABLE_LOAD_PRE_TRAINED_LAMBDAS requires PRETRAINED_MODEL_PATH"
+            )
+        load_pre_trained_lambdas(trainer, pretrained_checkpoint)
+        print(
+            "Multiplicadores de Lagrange pré-treinados carregados: "
+            f"{trainer.lagrange_manager.lambdas.tolist()}",
+            flush=True,
+        )
     history = trainer.train(
         episodes=TRAINING_EPISODES,
         checkpoint_dir=PROJECT_DIRECTORY / "checkpoints",
