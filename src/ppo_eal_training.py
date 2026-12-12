@@ -1,5 +1,11 @@
-"""PPO-EAL training loop for the MMC Gymnasium environment."""
+"""PPO-EAL training loop for the MMC Gymnasium environment.
 
+The module also implements the imitation pretraining of the actor
+(behavior cloning followed by DAgger) and the deterministic evaluation
+helpers used to select the trained actor.
+"""
+
+import time
 from pathlib import Path
 
 import numpy as np
@@ -13,6 +19,7 @@ try:
         MLPActorBackbone,
         MultiObjectiveRolloutBuffer,
         UnifiedCritics,
+        set_observation_statistics,
     )
 except ImportError:
     from ppo_eal_networks import (
@@ -20,7 +27,53 @@ except ImportError:
         MLPActorBackbone,
         MultiObjectiveRolloutBuffer,
         UnifiedCritics,
+        set_observation_statistics,
     )
+
+
+def format_duration(seconds):
+    """Format a duration in seconds as hours and minutes.
+
+    Args:
+        seconds: Non-negative duration in seconds.
+
+    Returns:
+        Text such as ``"3h07min"``.
+    """
+    total_minutes = int(max(0.0, float(seconds)) // 60)
+    hours, minutes = divmod(total_minutes, 60)
+    return f"{hours}h{minutes:02d}min"
+
+
+def observation_metadata(env, actor=None):
+    """Return the observation-layout settings needed to rebuild an agent.
+
+    Args:
+        env: Environment used for training.
+        actor: Optional actor; its backbone reveals observation normalization.
+
+    Returns:
+        Dictionary with the optional observation flags of ``MMCEnv`` and the
+        normalization flag of the actor.
+    """
+    backbone = getattr(actor, "backbone", None)
+    return {
+        "include_reference_quadrature_in_observation": bool(
+            getattr(env, "include_reference_quadrature_in_observation", False)
+        ),
+        "include_arm_currents_in_observation": bool(
+            getattr(env, "include_arm_currents_in_observation", False)
+        ),
+        "include_capacitor_voltage_ranks_in_observation": bool(
+            getattr(env, "include_capacitor_voltage_ranks_in_observation", False)
+        ),
+        "capacitor_voltage_deviation_scale": getattr(
+            env, "capacitor_voltage_deviation_scale", None
+        ),
+        "normalize_observations": bool(
+            getattr(backbone, "observation_normalizer", None) is not None
+        ),
+    }
 
 
 class LagrangianMultiplierManager:
@@ -198,6 +251,19 @@ class PPOEALTrainer:
             device: Torch device name, or ``None`` for automatic selection.
             current_reference: Fixed phase-current reference or a callable
                 ``reference(time)`` returning one current per phase.
+
+        Optional hyperparameters:
+            critic_warmup_iterations: Initial iterations in which only the
+                critics are trained (default 0).
+            cost_advantage_std_floor: Lower bound for the standard deviation
+                used to normalize the cost advantages (default 0).
+            zero_cost_advantages_without_violation: Whether a cost advantage
+                is set to zero when the rollout has no violation of that cost
+                (default ``False``).
+            rollout_num_threads: Torch threads used while collecting rollouts,
+                or ``None`` to keep the current setting.
+            update_num_threads: Torch threads used during the PPO update, or
+                ``None`` to keep the current setting.
         """
         required_hyperparameters = {
             "actor_depth",
@@ -249,6 +315,19 @@ class PPOEALTrainer:
             target_kl = float(target_kl)
             if not np.isfinite(target_kl) or target_kl <= 0:
                 raise ValueError("target_kl must be finite and positive or None")
+        critic_warmup_iterations = hyperparameters.get(
+            "critic_warmup_iterations", 0
+        )
+        if (
+            not isinstance(critic_warmup_iterations, int)
+            or critic_warmup_iterations < 0
+        ):
+            raise ValueError("critic_warmup_iterations must be a non-negative integer")
+        cost_advantage_std_floor = float(
+            hyperparameters.get("cost_advantage_std_floor", 0.0)
+        )
+        if not np.isfinite(cost_advantage_std_floor) or cost_advantage_std_floor < 0:
+            raise ValueError("cost_advantage_std_floor must be finite and non-negative")
 
         self.env = env
         self.num_phases = getattr(self.env, "num_phases", 3)
@@ -259,6 +338,18 @@ class PPOEALTrainer:
         self.minibatch_size = minibatch_size
         self.entropy_coefficient = entropy_coefficient
         self.target_kl = target_kl
+        self.critic_warmup_iterations = critic_warmup_iterations
+        self.cost_advantage_std_floor = cost_advantage_std_floor
+        self.zero_cost_advantages_without_violation = bool(
+            hyperparameters.get("zero_cost_advantages_without_violation", False)
+        )
+        self.rollout_num_threads = self._validated_thread_count(
+            hyperparameters.get("rollout_num_threads"), "rollout_num_threads"
+        )
+        self.update_num_threads = self._validated_thread_count(
+            hyperparameters.get("update_num_threads"), "update_num_threads"
+        )
+        self.completed_iterations = 0
         self.device = torch.device(
             device if device is not None else (
                 "cuda" if torch.cuda.is_available() else "cpu"
@@ -369,8 +460,86 @@ class PPOEALTrainer:
             return reference
         return np.asarray(self.current_reference, dtype=float)
 
+    @staticmethod
+    def _validated_thread_count(value, name):
+        """Return ``None`` or a positive integer number of torch threads.
+
+        Args:
+            value: Configured number of threads, or ``None``.
+            name: Hyperparameter name used in error messages.
+
+        Returns:
+            The validated number of threads, or ``None``.
+
+        Raises:
+            ValueError: If the value is neither ``None`` nor a positive int.
+        """
+        if value is None:
+            return None
+        if not isinstance(value, int) or value <= 0:
+            raise ValueError(f"{name} must be a positive integer or None")
+        return value
+
+    @staticmethod
+    def _set_torch_threads(count):
+        """Set the number of intra-op torch threads when a count is given.
+
+        Args:
+            count: Number of threads, or ``None`` to keep the current one.
+        """
+        if count is not None and torch.get_num_threads() != count:
+            torch.set_num_threads(count)
+
+    def _reference_quadrature_at(self, time):
+        """Return the +90-degree quadrature of the reference at a time.
+
+        A callable reference provides it through an optional
+        ``quadrature(time)`` method; otherwise the quadrature is zero.
+
+        Args:
+            time: Simulation time in seconds.
+
+        Returns:
+            Array with one quadrature current in amperes per phase.
+
+        Raises:
+            ValueError: If the reference returns a wrongly shaped array.
+        """
+        if callable(self.current_reference) and hasattr(
+            self.current_reference, "quadrature"
+        ):
+            quadrature = np.asarray(
+                self.current_reference.quadrature(float(time)), dtype=float
+            )
+            if quadrature.shape != (self.num_phases,):
+                raise ValueError(
+                    f"reference.quadrature(time) must return shape ({self.num_phases},)"
+                )
+            return quadrature
+        return np.zeros(self.num_phases, dtype=float)
+
+    def _install_reference(self, time):
+        """Send the reference (and its quadrature, when used) to the env.
+
+        Args:
+            time: Simulation time in seconds at which the reference is taken.
+        """
+        if not hasattr(self.env, "set_current_reference"):
+            return
+        reference = self._reference_at(time)
+        if getattr(self.env, "include_reference_quadrature_in_observation", False):
+            self.env.set_current_reference(
+                reference, quadrature=self._reference_quadrature_at(time)
+            )
+        else:
+            self.env.set_current_reference(reference)
+
     def _reset_environment(self):
-        """Reset the environment and install the reference for time zero."""
+        """Reset the environment and install the reference for time zero.
+
+        Returns:
+            Tuple ``(observation, info)`` returned by ``env.reset``.
+        """
         self._environment_episode_count += 1
         reference_parameters = None
         if callable(self.current_reference) and hasattr(
@@ -388,9 +557,12 @@ class PPOEALTrainer:
                 flush=True,
             )
         self._reference_time = 0.0
-        return self.env.reset(
-            options={"current_reference": self._reference_at(0.0)}
-        )
+        options = {"current_reference": self._reference_at(0.0)}
+        if getattr(self.env, "include_reference_quadrature_in_observation", False):
+            options["current_reference_quadrature"] = (
+                self._reference_quadrature_at(0.0)
+            )
+        return self.env.reset(options=options)
 
     def _critic_values(self, observation):
         """Evaluate all three critics for a single observation."""
@@ -422,6 +594,7 @@ class PPOEALTrainer:
         Returns:
             Dictionary of rollout statistics and mean optimization losses.
         """
+        self._set_torch_threads(self.rollout_num_threads)
         if self.observation is None or self._pending_environment_reset:
             self.observation, _ = self._reset_environment()
             self._pending_environment_reset = False
@@ -437,6 +610,7 @@ class PPOEALTrainer:
                 else f"Iteração PPO {episode} | "
             )
 
+        cached_values = None
         for rollout_step in range(1, self.rollout_steps + 1):
             state = self.observation
             state_tensor = torch.as_tensor(
@@ -446,13 +620,16 @@ class PPOEALTrainer:
                 action, log_prob, _ = self.actor.get_action_and_value(
                     state_tensor
                 )
-                values = torch.stack(self.critics(state_tensor))
+                # The critics do not change during collection, so the values
+                # of this state were already computed as ``next_values``.
+                values = (
+                    cached_values
+                    if cached_values is not None
+                    else torch.stack(self.critics(state_tensor))
+                )
 
             action_array = action.detach().cpu().numpy()
-            if hasattr(self.env, "set_current_reference"):
-                self.env.set_current_reference(
-                    self._reference_at(self._reference_time)
-                )
+            self._install_reference(self._reference_time)
             next_observation, reward, terminated, truncated, info = self.env.step(
                 action_array
             )
@@ -475,6 +652,7 @@ class PPOEALTrainer:
             rollout_costs.append(costs)
 
             self.observation = next_observation
+            cached_values = next_values
 
             if rollout_log_interval > 0 and (
                 rollout_step % rollout_log_interval == 0
@@ -490,14 +668,14 @@ class PPOEALTrainer:
                 self._pending_environment_reset = True
             elif done:
                 self.observation, _ = self._reset_environment()
+                cached_values = None
 
         last_values = self._critic_values(self.observation)
         rollout = self.buffer.compute_gae(
             last_values, last_done=False, device=self.device
         )
-        rollout["advantages"] = self.buffer.normalize_advantages(
-            rollout["advantages"],
-            epsilon=self.hyperparameters["advantage_norm_epsilon"],
+        rollout["advantages"] = self._normalized_advantages(
+            rollout["advantages"]
         )
         for objective_index, objective in enumerate(("r", "c1", "c2")):
             rollout[f"adv_{objective}"] = rollout["advantages"][:, objective_index]
@@ -509,9 +687,13 @@ class PPOEALTrainer:
             "entropy": 0.0,
             "approx_kl": 0.0,
         }
-        update_count = 0
+        actor_update_count = 0
+        critic_update_count = 0
         metric_count = 0
         kl_early_stopped = False
+        actor_warming_up = self.completed_iterations < self.critic_warmup_iterations
+        actor_stopped = actor_warming_up
+        self._set_torch_threads(self.update_num_threads)
 
         for epoch_index in range(1, self.ppo_epochs + 1):
             if minibatch_log_interval > 0:
@@ -525,36 +707,41 @@ class PPOEALTrainer:
                 rollout, self.minibatch_size
             ):
                 minibatch_count += 1
-                _, log_probs_new, entropy = self.actor.get_action_and_value(
-                    batch["states"], batch["actions"]
-                )
-                log_ratio = log_probs_new - batch["log_probs"]
-                approx_kl = (
-                    torch.exp(log_ratio) - 1.0 - log_ratio
-                ).mean()
-                mean_entropy = entropy.mean()
-                loss_totals["approx_kl"] += float(approx_kl.detach())
-                loss_totals["entropy"] += float(mean_entropy.detach())
-                metric_count += 1
-                if (
-                    self.target_kl is not None
-                    and float(approx_kl.detach()) > self.target_kl
-                ):
-                    kl_early_stopped = True
-                    break
-
-                actor_loss, _ = self.eal_loss(
-                    log_probs_new,
-                    batch["log_probs"],
-                    batch["advantages"],
-                    lambdas,
-                )
-                actor_loss = (
-                    actor_loss - self.entropy_coefficient * mean_entropy
-                )
-                self.actor_optimizer.zero_grad()
-                actor_loss.backward()
-                self.actor_optimizer.step()
+                if not actor_stopped:
+                    _, log_probs_new, entropy = self.actor.get_action_and_value(
+                        batch["states"], batch["actions"]
+                    )
+                    log_ratio = log_probs_new - batch["log_probs"]
+                    approx_kl = (
+                        torch.exp(log_ratio) - 1.0 - log_ratio
+                    ).mean()
+                    mean_entropy = entropy.mean()
+                    loss_totals["approx_kl"] += float(approx_kl.detach())
+                    loss_totals["entropy"] += float(mean_entropy.detach())
+                    metric_count += 1
+                    if (
+                        self.target_kl is not None
+                        and float(approx_kl.detach()) > self.target_kl
+                    ):
+                        # The actor stops for this rollout, the critics keep
+                        # fitting the returns for the remaining epochs.
+                        kl_early_stopped = True
+                        actor_stopped = True
+                    else:
+                        actor_loss, _ = self.eal_loss(
+                            log_probs_new,
+                            batch["log_probs"],
+                            batch["advantages"],
+                            lambdas,
+                        )
+                        actor_loss = (
+                            actor_loss - self.entropy_coefficient * mean_entropy
+                        )
+                        self.actor_optimizer.zero_grad()
+                        actor_loss.backward()
+                        self.actor_optimizer.step()
+                        loss_totals["actor_loss"] += float(actor_loss.detach())
+                        actor_update_count += 1
 
                 predicted_values = self.critics(batch["states"])
                 critic_losses = [
@@ -567,12 +754,10 @@ class PPOEALTrainer:
                     optimizer.zero_grad()
                     critic_loss.backward()
                     optimizer.step()
-
-                loss_totals["actor_loss"] += float(actor_loss.detach())
                 loss_totals["critic_loss"] += float(
                     torch.stack([loss.detach() for loss in critic_losses]).mean()
                 )
-                update_count += 1
+                critic_update_count += 1
 
                 if minibatch_log_interval > 0 and (
                     minibatch_count % minibatch_log_interval == 0
@@ -582,21 +767,75 @@ class PPOEALTrainer:
                         f"{self.ppo_epochs} | Mini-batch {minibatch_count}",
                         flush=True,
                     )
-            if kl_early_stopped:
-                break
 
+        if metric_count == 0:
+            with torch.no_grad():
+                _, log_probs_new, entropy = self.actor.get_action_and_value(
+                    rollout["states"], rollout["actions"]
+                )
+                log_ratio = log_probs_new - rollout["log_probs"]
+                loss_totals["approx_kl"] = float(
+                    (torch.exp(log_ratio) - 1.0 - log_ratio).mean()
+                )
+                loss_totals["entropy"] = float(entropy.mean())
+            metric_count = 1
+
+        self._set_torch_threads(self.rollout_num_threads)
+        self.completed_iterations += 1
         return {
             "rollout_reward": float(np.mean(rollout_rewards)),
             "mean_cost_1": float(mean_costs[0]),
             "mean_cost_2": float(mean_costs[1]),
             "lambda_1": float(lambdas[0]),
             "lambda_2": float(lambdas[1]),
-            "actor_loss": loss_totals["actor_loss"] / update_count,
-            "critic_loss": loss_totals["critic_loss"] / update_count,
+            "actor_loss": (
+                loss_totals["actor_loss"] / actor_update_count
+                if actor_update_count
+                else 0.0
+            ),
+            "critic_loss": loss_totals["critic_loss"] / critic_update_count,
             "entropy": loss_totals["entropy"] / metric_count,
             "approx_kl": loss_totals["approx_kl"] / metric_count,
             "kl_early_stopped": kl_early_stopped,
+            "actor_updates": actor_update_count,
+            "critic_updates": critic_update_count,
+            "critic_warmup": actor_warming_up,
         }
+
+    def _normalized_advantages(self, advantages):
+        """Standardize the reward and cost advantages of a rollout.
+
+        The reward advantages are standardized as in standard PPO. Each cost
+        column is standardized with its standard deviation bounded below by
+        ``cost_advantage_std_floor``. When
+        ``zero_cost_advantages_without_violation`` is enabled, a cost whose
+        samples are all zero in the rollout gets zero advantages, so critic
+        noise is not amplified into a policy gradient.
+
+        Args:
+            advantages: Tensor shaped (rollout, 3) in reward, cost 1, cost 2
+                order.
+
+        Returns:
+            Tensor with the same shape containing the normalized advantages.
+        """
+        epsilon = self.hyperparameters["advantage_norm_epsilon"]
+        normalized = self.buffer.normalize_advantages(advantages, epsilon=epsilon)
+        if self.cost_advantage_std_floor > 0:
+            cost_advantages = advantages[:, 1:]
+            mean = cost_advantages.mean(dim=0, keepdim=True)
+            standard_deviation = cost_advantages.std(
+                dim=0, keepdim=True, unbiased=False
+            )
+            normalized[:, 1:] = (cost_advantages - mean) / torch.clamp(
+                standard_deviation, min=self.cost_advantage_std_floor
+            )
+        if self.zero_cost_advantages_without_violation:
+            rollout_costs = self.buffer.costs[:self.buffer.position]
+            for cost_index in range(2):
+                if not np.any(rollout_costs[:, cost_index] > 0):
+                    normalized[:, 1 + cost_index] = 0.0
+        return normalized
 
     def train(
         self,
@@ -606,16 +845,24 @@ class PPOEALTrainer:
         log_interval,
         rollout_log_interval,
         minibatch_log_interval,
+        iteration_callback=None,
+        time_budget_seconds=None,
     ):
         """Run PPO-EAL updates and periodically persist training checkpoints.
 
         Args:
-            episodes: Number of rollout and optimization iterations.
+            episodes: Maximum number of rollout and optimization iterations.
             checkpoint_dir: Directory for checkpoints, or ``None`` to disable.
             checkpoint_interval: Save frequency in training iterations.
             log_interval: Print episode metrics at this frequency; zero disables.
             rollout_log_interval: Number of rollout transitions between logs.
             minibatch_log_interval: Number of mini-batches between logs.
+            iteration_callback: Optional callable ``callback(iteration,
+                metrics, trainer)`` invoked after every iteration, for example
+                to evaluate the actor and keep the best one.
+            time_budget_seconds: Optional wall-clock budget. When set, training
+                stops after the first iteration (callback included) that ends
+                with the elapsed time at or above the budget.
 
         Returns:
             List of per-iteration metrics.
@@ -624,11 +871,25 @@ class PPOEALTrainer:
             raise ValueError("episodes must be a positive integer")
         if checkpoint_interval <= 0 or log_interval < 0:
             raise ValueError("checkpoint_interval must be positive and log_interval non-negative")
+        if time_budget_seconds is not None:
+            time_budget_seconds = float(time_budget_seconds)
+            if not np.isfinite(time_budget_seconds) or time_budget_seconds < 0:
+                raise ValueError(
+                    "time_budget_seconds must be finite and non-negative or None"
+                )
 
+        start_time = time.monotonic()
         history = []
         for episode in range(1, episodes + 1):
+            if time_budget_seconds is None:
+                progress = f"{episode}/{episodes}"
+            else:
+                progress = (
+                    f"{episode} ({format_duration(time.monotonic() - start_time)}"
+                    f" de {format_duration(time_budget_seconds)})"
+                )
             print(
-                f"Iteração PPO {episode}/{episodes} iniciada | "
+                f"Iteração PPO {progress} iniciada | "
                 f"Rollout = {self.rollout_steps} transições",
                 flush=True,
             )
@@ -649,7 +910,12 @@ class PPOEALTrainer:
                     f"{metrics['lambda_2']:.3f}] | "
                     f"Entropia: {metrics['entropy']:.4f} | "
                     f"KL: {metrics['approx_kl']:.5f} | "
-                    f"Parada KL: {metrics['kl_early_stopped']}",
+                    f"Parada KL: {metrics['kl_early_stopped']}"
+                    + (
+                        " | Aquecimento dos críticos"
+                        if metrics["critic_warmup"]
+                        else ""
+                    ),
                     flush=True,
                 )
             if (
@@ -662,10 +928,20 @@ class PPOEALTrainer:
                     mean_reward=metrics["rollout_reward"],
                 )
                 print(
-                    f"Checkpoint periódico salvo na iteração {episode}/"
-                    f"{episodes}",
+                    f"Checkpoint periódico salvo na iteração {episode}"
+                    + ("" if time_budget_seconds is not None else f"/{episodes}"),
                     flush=True,
                 )
+            if iteration_callback is not None:
+                iteration_callback(episode, metrics, self)
+            elapsed = time.monotonic() - start_time
+            if time_budget_seconds is not None and elapsed >= time_budget_seconds:
+                print(
+                    f"Tempo do PPO-EAL esgotado após {episode} iterações "
+                    f"({format_duration(elapsed)})",
+                    flush=True,
+                )
+                break
         return history
 
     def _save_checkpoint(self, checkpoint_dir, episode, mean_reward):
@@ -686,6 +962,7 @@ class PPOEALTrainer:
                 "include_current_reference_in_observation": (
                     self.env.include_current_reference_in_observation
                 ),
+                **observation_metadata(self.env, self.actor),
                 "observation_dim": self.env.observation_space.shape[0],
                 "num_submodules": self.env.action_space.nvec.size,
                 "ppo_hyperparameters": self.hyperparameters,
@@ -752,3 +1029,629 @@ def train_ppo_eal_mmc(
         minibatch_log_interval=minibatch_log_interval,
     )
     return trainer, history
+
+
+# ---------------------------------------------------------------------------
+# Imitation pretraining of the PPO-EAL actor from a classical MMC controller.
+#
+# The actor is first trained by behavior cloning on transitions labelled by the
+# classical controller ``ClassicalMMCController`` of ``MMCEnv.py`` and then
+# refined with DAgger: the partially trained actor drives the plant, the
+# expert labels the states the actor actually visits, and the actor is
+# retrained on the aggregated data. The resulting network is the starting
+# point of the PPO-EAL fine-tuning.
+#
+# All episodes follow the call order used by ``PPOEALTrainer``: the decision at
+# time ``t_k`` uses the measurements and the reference stored before the step,
+# then the reference for ``t_k`` is installed and the environment advances.
+# ---------------------------------------------------------------------------
+
+
+def reference_and_quadrature(reference, time):
+    """Return the reference and its +90-degree quadrature at a time.
+
+    Args:
+        reference: Callable ``reference(time)``; it may implement
+            ``quadrature(time)``. Without that method the quadrature is zero.
+        time: Simulation time in seconds.
+
+    Returns:
+        Tuple of NumPy arrays with one value per phase.
+    """
+    value = np.asarray(reference(float(time)), dtype=float)
+    if hasattr(reference, "quadrature"):
+        quadrature = np.asarray(reference.quadrature(float(time)), dtype=float)
+    else:
+        quadrature = np.zeros_like(value)
+    return value, quadrature
+
+
+def greedy_action(actor, observation, device="cpu"):
+    """Return the most probable action of the actor for one observation.
+
+    Args:
+        actor: ``FlexibleActor`` returning logits shaped (batch, cells, 3).
+        observation: Observation vector from ``MMCEnv``.
+        device: Torch device of the actor.
+
+    Returns:
+        Integer NumPy array with one action index per submodule.
+    """
+    with torch.no_grad():
+        logits = actor(
+            torch.as_tensor(observation, dtype=torch.float32, device=device)
+        )
+    return logits.argmax(dim=-1).squeeze(0).cpu().numpy().astype(np.int64)
+
+
+def run_episode(
+    env,
+    expert,
+    reference,
+    actor=None,
+    expert_probability=1.0,
+    random_generator=None,
+    seed=None,
+    device="cpu",
+):
+    """Run one episode and record observations with expert action labels.
+
+    Args:
+        env: ``MMCEnv`` configured with the training observation layout.
+        expert: Object with ``act(measurements)`` returning an action.
+        reference: Reference callable; ``reset_episode()`` is called when
+            available so each episode samples new parameters.
+        actor: Optional actor. When given, each step executes the actor's
+            greedy action with probability ``1 - expert_probability``.
+        expert_probability: Probability of executing the expert action.
+        random_generator: NumPy generator used for the mixture draws.
+        seed: Optional environment reset seed.
+        device: Torch device of the actor.
+
+    Returns:
+        Dictionary with ``observations`` (steps, obs_dim), ``labels``
+        (steps, cells), ``rewards`` (steps,), ``costs`` (steps, 2), and
+        ``metrics`` summarizing the executed trajectory.
+    """
+    if random_generator is None:
+        random_generator = np.random.default_rng()
+    if hasattr(reference, "reset_episode"):
+        reference.reset_episode()
+    initial_reference, initial_quadrature = reference_and_quadrature(
+        reference, 0.0
+    )
+    observation, _ = env.reset(
+        seed=seed,
+        options={
+            "current_reference": initial_reference,
+            "current_reference_quadrature": initial_quadrature,
+        },
+    )
+    reference_time = 0.0
+    observations = []
+    labels = []
+    rewards = []
+    costs = []
+    tracking_errors = []
+    ripples = []
+    while True:
+        label = np.asarray(expert.act(env.get_measurements()), dtype=np.int64)
+        if actor is None or random_generator.random() < expert_probability:
+            action = label
+        else:
+            action = greedy_action(actor, observation, device=device)
+        value, quadrature = reference_and_quadrature(reference, reference_time)
+        env.set_current_reference(value, quadrature=quadrature)
+        next_observation, reward, terminated, truncated, info = env.step(action)
+        observations.append(observation)
+        labels.append(label)
+        rewards.append(float(reward))
+        costs.append(np.asarray(info["costs"], dtype=np.float32))
+        tracking_errors.append(
+            info["current_reference"] - info["phase_outputs"][:, 2]
+        )
+        ripples.append(info["max_voltage_ripple"])
+        reference_time = float(info["time"])
+        observation = next_observation
+        if terminated or truncated:
+            break
+
+    tracking_errors = np.asarray(tracking_errors)
+    costs = np.asarray(costs, dtype=np.float32)
+    metrics = {
+        "rms_tracking_error": float(np.sqrt(np.mean(tracking_errors ** 2))),
+        "max_voltage_ripple": float(np.max(ripples)),
+        "mean_reward": float(np.mean(rewards)),
+        "mean_cost_1": float(np.mean(costs[:, 0])),
+        "mean_cost_2": float(np.mean(costs[:, 1])),
+    }
+    return {
+        "observations": np.asarray(observations, dtype=np.float32),
+        "labels": np.asarray(labels, dtype=np.int64),
+        "rewards": np.asarray(rewards, dtype=np.float32),
+        "costs": costs,
+        "metrics": metrics,
+    }
+
+
+def collect_dataset(
+    env,
+    expert,
+    reference,
+    num_episodes,
+    actor=None,
+    expert_probability=1.0,
+    random_generator=None,
+    device="cpu",
+):
+    """Collect several episodes and stack their observations and labels.
+
+    Args:
+        env: Training ``MMCEnv``.
+        expert: Expert controller.
+        reference: Randomized reference callable.
+        num_episodes: Number of episodes to run.
+        actor: Optional actor for DAgger collection.
+        expert_probability: Probability of executing the expert action.
+        random_generator: NumPy generator for mixture draws and env seeds.
+        device: Torch device of the actor.
+
+    Returns:
+        Tuple ``(observations, labels, metrics)`` where ``metrics`` is the
+        list of per-episode metric dictionaries.
+    """
+    if not isinstance(num_episodes, int) or num_episodes <= 0:
+        raise ValueError("num_episodes must be a positive integer")
+    if random_generator is None:
+        random_generator = np.random.default_rng()
+    observations = []
+    labels = []
+    metrics = []
+    for _ in range(num_episodes):
+        episode = run_episode(
+            env,
+            expert,
+            reference,
+            actor=actor,
+            expert_probability=expert_probability,
+            random_generator=random_generator,
+            seed=int(random_generator.integers(0, 2 ** 31 - 1)),
+            device=device,
+        )
+        observations.append(episode["observations"])
+        labels.append(episode["labels"])
+        metrics.append(episode["metrics"])
+    return np.concatenate(observations), np.concatenate(labels), metrics
+
+
+def train_behavior_cloning(
+    actor,
+    observations,
+    labels,
+    epochs,
+    batch_size,
+    learning_rate,
+    weight_decay=0.0,
+    label_smoothing=0.0,
+    validation_fraction=0.1,
+    random_generator=None,
+    device="cpu",
+    log_function=print,
+    num_threads=None,
+):
+    """Fit the actor logits to the expert labels with cross-entropy.
+
+    Args:
+        actor: ``FlexibleActor`` to train in place.
+        observations: Array shaped (samples, obs_dim).
+        labels: Integer array shaped (samples, cells) with values 0, 1, 2.
+        epochs: Number of passes over the training split.
+        batch_size: Mini-batch size.
+        learning_rate: Adam learning rate.
+        weight_decay: Adam weight decay.
+        label_smoothing: Cross-entropy label smoothing in ``[0, 1)``.
+        validation_fraction: Fraction of samples held out for validation.
+        random_generator: NumPy generator used for the split and shuffling.
+        device: Torch device of the actor.
+        log_function: Callable receiving progress strings, or ``None``.
+        num_threads: Optional number of torch threads used only during this
+            batch training; the previous setting is restored afterwards.
+
+    Returns:
+        Dictionary with final training loss and validation accuracies.
+    """
+    if observations.shape[0] != labels.shape[0]:
+        raise ValueError("observations and labels must have the same length")
+    if not isinstance(epochs, int) or epochs <= 0:
+        raise ValueError("epochs must be a positive integer")
+    if not isinstance(batch_size, int) or batch_size <= 0:
+        raise ValueError("batch_size must be a positive integer")
+    if not 0 <= validation_fraction < 1:
+        raise ValueError("validation_fraction must be in [0, 1)")
+    if random_generator is None:
+        random_generator = np.random.default_rng()
+
+    sample_count = observations.shape[0]
+    permutation = random_generator.permutation(sample_count)
+    validation_count = int(round(validation_fraction * sample_count))
+    validation_indices = permutation[:validation_count]
+    training_indices = permutation[validation_count:]
+    if training_indices.size == 0:
+        raise ValueError("the training split is empty")
+
+    previous_threads = torch.get_num_threads()
+    if num_threads is not None:
+        torch.set_num_threads(int(num_threads))
+    try:
+        return _fit_behavior_cloning(
+            actor,
+            observations,
+            labels,
+            training_indices,
+            validation_indices,
+            epochs,
+            batch_size,
+            learning_rate,
+            weight_decay,
+            label_smoothing,
+            random_generator,
+            device,
+            log_function,
+        )
+    finally:
+        torch.set_num_threads(previous_threads)
+
+
+def _fit_behavior_cloning(
+    actor,
+    observations,
+    labels,
+    training_indices,
+    validation_indices,
+    epochs,
+    batch_size,
+    learning_rate,
+    weight_decay,
+    label_smoothing,
+    random_generator,
+    device,
+    log_function,
+):
+    """Run the cross-entropy epochs of ``train_behavior_cloning``.
+
+    Args:
+        actor: Actor trained in place.
+        observations: Array shaped (samples, obs_dim).
+        labels: Integer array shaped (samples, cells).
+        training_indices: Indices of the training split.
+        validation_indices: Indices of the validation split (may be empty).
+        epochs: Number of passes over the training split.
+        batch_size: Mini-batch size.
+        learning_rate: Adam learning rate.
+        weight_decay: Adam weight decay.
+        label_smoothing: Cross-entropy label smoothing.
+        random_generator: NumPy generator used for shuffling.
+        device: Torch device of the actor.
+        log_function: Callable receiving progress strings, or ``None``.
+
+    Returns:
+        Dictionary with final training loss and validation accuracies.
+    """
+    validation_count = validation_indices.size
+    observation_tensor = torch.as_tensor(observations, dtype=torch.float32)
+    label_tensor = torch.as_tensor(labels, dtype=torch.int64)
+    optimizer = torch.optim.Adam(
+        actor.parameters(), lr=learning_rate, weight_decay=weight_decay
+    )
+    actor.train()
+    training_loss = float("nan")
+    for epoch in range(1, epochs + 1):
+        shuffled = random_generator.permutation(training_indices)
+        total_loss = 0.0
+        total_samples = 0
+        for start in range(0, shuffled.size, batch_size):
+            batch_indices = torch.as_tensor(shuffled[start:start + batch_size])
+            batch_observations = observation_tensor[batch_indices].to(device)
+            batch_labels = label_tensor[batch_indices].to(device)
+            logits = actor(batch_observations)
+            loss = F.cross_entropy(
+                logits.reshape(-1, 3),
+                batch_labels.reshape(-1),
+                label_smoothing=label_smoothing,
+            )
+            optimizer.zero_grad()
+            loss.backward()
+            optimizer.step()
+            total_loss += float(loss.detach()) * batch_indices.numel()
+            total_samples += batch_indices.numel()
+        training_loss = total_loss / total_samples
+        should_log = epoch == 1 or epoch == epochs or epoch % 5 == 0
+        if log_function is not None and should_log:
+            log_function(
+                f"  Imitação | época {epoch}/{epochs} | perda {training_loss:.5f}"
+            )
+
+    accuracies = behavior_cloning_accuracy(
+        actor,
+        observations[validation_indices] if validation_count else observations,
+        labels[validation_indices] if validation_count else labels,
+        device=device,
+    )
+    accuracies["training_loss"] = training_loss
+    return accuracies
+
+
+def behavior_cloning_accuracy(actor, observations, labels, device="cpu"):
+    """Measure how often the greedy actor reproduces the expert labels.
+
+    Args:
+        actor: Trained actor.
+        observations: Array shaped (samples, obs_dim).
+        labels: Integer array shaped (samples, cells).
+        device: Torch device of the actor.
+
+    Returns:
+        Dictionary with the per-submodule accuracy and the fraction of
+        samples whose complete action vector matches the expert.
+    """
+    actor.eval()
+    predictions = []
+    with torch.no_grad():
+        for start in range(0, observations.shape[0], 8192):
+            batch = torch.as_tensor(
+                observations[start:start + 8192],
+                dtype=torch.float32,
+                device=device,
+            )
+            predictions.append(actor(batch).argmax(dim=-1).cpu().numpy())
+    actor.train()
+    predictions = np.concatenate(predictions)
+    return {
+        "submodule_accuracy": float(np.mean(predictions == labels)),
+        "action_accuracy": float(np.mean(np.all(predictions == labels, axis=1))),
+    }
+
+
+def evaluate_policy(env, reference, policy, seed=0):
+    """Run one deterministic episode and summarize tracking and constraints.
+
+    Args:
+        env: ``MMCEnv`` used for the evaluation.
+        reference: Reference callable (``reset_episode`` is not called, so a
+            fixed reference is evaluated as given).
+        policy: Callable ``policy(observation, env)`` returning an action.
+        seed: Environment reset seed.
+
+    Returns:
+        Dictionary with tracking error, capacitor-voltage statistics, mean
+        costs, and the mean DC component of the circulating current.
+    """
+    initial_reference, initial_quadrature = reference_and_quadrature(
+        reference, 0.0
+    )
+    observation, _ = env.reset(
+        seed=seed,
+        options={
+            "current_reference": initial_reference,
+            "current_reference_quadrature": initial_quadrature,
+        },
+    )
+    reference_time = 0.0
+    tracking_errors = []
+    capacitor_voltages = []
+    circulating_currents = []
+    costs = []
+    while True:
+        action = policy(observation, env)
+        value, quadrature = reference_and_quadrature(reference, reference_time)
+        env.set_current_reference(value, quadrature=quadrature)
+        observation, _, terminated, truncated, info = env.step(action)
+        tracking_errors.append(
+            info["current_reference"] - info["phase_outputs"][:, 2]
+        )
+        capacitor_voltages.append(env.get_measurements()["capacitor_voltages"])
+        circulating_currents.append(info["phase_outputs"][:, 1])
+        costs.append(np.asarray(info["costs"], dtype=float))
+        reference_time = float(info["time"])
+        if terminated or truncated:
+            break
+
+    tracking_errors = np.asarray(tracking_errors)
+    capacitor_voltages = np.asarray(capacitor_voltages)
+    circulating_currents = np.asarray(circulating_currents)
+    costs = np.asarray(costs)
+    steady = slice(tracking_errors.shape[0] // 2, tracking_errors.shape[0])
+    nominal_voltage = env.voltage_base
+    return {
+        "rms_tracking_error": float(np.sqrt(np.mean(tracking_errors ** 2))),
+        "steady_rms_tracking_error": float(
+            np.sqrt(np.mean(tracking_errors[steady] ** 2))
+        ),
+        "max_voltage_deviation": float(
+            np.max(np.abs(capacitor_voltages - nominal_voltage)) / nominal_voltage
+        ),
+        "steady_max_voltage_deviation": float(
+            np.max(np.abs(capacitor_voltages[steady] - nominal_voltage))
+            / nominal_voltage
+        ),
+        "steady_min_voltage": float(np.min(capacitor_voltages[steady])),
+        "steady_max_voltage": float(np.max(capacitor_voltages[steady])),
+        "steady_mean_voltage": float(np.mean(capacitor_voltages[steady])),
+        "steady_mean_circulating_current": float(
+            np.mean(circulating_currents[steady])
+        ),
+        "mean_cost_1": float(np.mean(costs[:, 0])),
+        "mean_cost_2": float(np.mean(costs[:, 1])),
+    }
+
+
+def run_imitation_pretraining(
+    env,
+    expert,
+    reference,
+    actor,
+    settings,
+    random_generator=None,
+    device="cpu",
+    log_function=print,
+):
+    """Train the actor by behavior cloning followed by DAgger refinement.
+
+    Args:
+        env: Training ``MMCEnv``.
+        expert: Expert controller.
+        reference: Randomized reference callable with ``reset_episode()``.
+        actor: ``FlexibleActor`` trained in place.
+        settings: Dictionary with ``expert_episodes``, ``dagger_iterations``,
+            ``dagger_episodes``, ``dagger_expert_probability``, ``epochs``,
+            ``dagger_epochs``, ``batch_size``, ``learning_rate``,
+            ``weight_decay``, ``label_smoothing``, and
+            ``validation_fraction``. The optional ``normalizer_min_std``
+            bounds the standard deviations used by observation normalizers,
+            and the optional ``training_threads`` sets the torch threads of
+            the supervised epochs.
+        random_generator: NumPy generator for collection and training.
+        device: Torch device of the actor.
+        log_function: Callable receiving progress strings, or ``None``.
+
+    Returns:
+        Tuple ``(history, statistics)``: ``history`` has one metric dictionary
+        per training round and ``statistics`` holds the observation ``mean``
+        and ``std`` of the expert dataset, already installed in the actor's
+        normalizer (when it has one) and reusable for the critics.
+    """
+    required = {
+        "expert_episodes",
+        "dagger_iterations",
+        "dagger_episodes",
+        "dagger_expert_probability",
+        "epochs",
+        "dagger_epochs",
+        "batch_size",
+        "learning_rate",
+        "weight_decay",
+        "label_smoothing",
+        "validation_fraction",
+    }
+    missing = required - set(settings)
+    if missing:
+        raise ValueError("Missing imitation settings: " + ", ".join(sorted(missing)))
+    if random_generator is None:
+        random_generator = np.random.default_rng()
+
+    def log(message):
+        """Forward a progress message to ``log_function`` when it is set.
+
+        Args:
+            message: Text to log.
+        """
+        if log_function is not None:
+            log_function(message)
+
+    log(
+        "Imitação: coletando "
+        f"{settings['expert_episodes']} episódios do controlador clássico"
+    )
+    observations, labels, expert_metrics = collect_dataset(
+        env,
+        expert,
+        reference,
+        settings["expert_episodes"],
+        random_generator=random_generator,
+        device=device,
+    )
+    statistics = {
+        "mean": observations.mean(axis=0).astype(np.float32),
+        "std": observations.std(axis=0).astype(np.float32),
+    }
+    set_observation_statistics(
+        [actor],
+        statistics["mean"],
+        statistics["std"],
+        min_std=settings.get("normalizer_min_std", 1e-3),
+    )
+    log(
+        "Imitação: especialista com erro RMS médio de "
+        f"{np.mean([m['rms_tracking_error'] for m in expert_metrics]):.3f} A "
+        "e desvio máximo médio de "
+        f"{100 * np.mean([m['max_voltage_ripple'] for m in expert_metrics]):.2f} %"
+    )
+    history = []
+    metrics = train_behavior_cloning(
+        actor,
+        observations,
+        labels,
+        epochs=settings["epochs"],
+        batch_size=settings["batch_size"],
+        learning_rate=settings["learning_rate"],
+        weight_decay=settings["weight_decay"],
+        label_smoothing=settings["label_smoothing"],
+        validation_fraction=settings["validation_fraction"],
+        random_generator=random_generator,
+        device=device,
+        log_function=log_function,
+        num_threads=settings.get("training_threads"),
+    )
+    metrics.update({"round": 0, "samples": int(observations.shape[0])})
+    history.append(metrics)
+    log(
+        "Imitação | rodada 0 | amostras "
+        f"{observations.shape[0]} | acerto por SM "
+        f"{100 * metrics['submodule_accuracy']:.2f} % | vetor completo "
+        f"{100 * metrics['action_accuracy']:.2f} %"
+    )
+
+    for dagger_round in range(1, settings["dagger_iterations"] + 1):
+        probability = float(settings["dagger_expert_probability"]) * (
+            1.0 - (dagger_round - 1) / settings["dagger_iterations"]
+        )
+        new_observations, new_labels, actor_metrics = collect_dataset(
+            env,
+            expert,
+            reference,
+            settings["dagger_episodes"],
+            actor=actor,
+            expert_probability=probability,
+            random_generator=random_generator,
+            device=device,
+        )
+        observations = np.concatenate((observations, new_observations))
+        labels = np.concatenate((labels, new_labels))
+        metrics = train_behavior_cloning(
+            actor,
+            observations,
+            labels,
+            epochs=settings["dagger_epochs"],
+            batch_size=settings["batch_size"],
+            learning_rate=settings["learning_rate"],
+            weight_decay=settings["weight_decay"],
+            label_smoothing=settings["label_smoothing"],
+            validation_fraction=settings["validation_fraction"],
+            random_generator=random_generator,
+            device=device,
+            log_function=log_function,
+            num_threads=settings.get("training_threads"),
+        )
+        metrics.update(
+            {
+                "round": dagger_round,
+                "samples": int(observations.shape[0]),
+                "collection_expert_probability": probability,
+                "collection_rms_tracking_error": float(
+                    np.mean([m["rms_tracking_error"] for m in actor_metrics])
+                ),
+                "collection_max_voltage_ripple": float(
+                    np.mean([m["max_voltage_ripple"] for m in actor_metrics])
+                ),
+            }
+        )
+        history.append(metrics)
+        log(
+            f"Imitação | DAgger {dagger_round}/{settings['dagger_iterations']} | "
+            f"especialista em {100 * probability:.0f} % dos passos | "
+            f"erro RMS na coleta {metrics['collection_rms_tracking_error']:.3f} A | "
+            f"desvio máximo {100 * metrics['collection_max_voltage_ripple']:.2f} % | "
+            f"amostras {observations.shape[0]} | acerto por SM "
+            f"{100 * metrics['submodule_accuracy']:.2f} %"
+        )
+    return history, statistics

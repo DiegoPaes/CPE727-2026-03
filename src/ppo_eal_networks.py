@@ -35,6 +35,76 @@ def _build_mlp(input_dim, hidden_dims, activation_fn, output_dim=None):
     return nn.Sequential(*layers)
 
 
+class ObservationNormalizer(nn.Module):
+    """Standardize observations with fixed per-feature statistics.
+
+    The statistics are stored as buffers, so they are saved in the
+    ``state_dict`` of the network that owns the normalizer and are not
+    changed by the optimizers.
+    """
+
+    def __init__(self, input_dim):
+        """Create an identity normalizer for ``input_dim`` features.
+
+        Args:
+            input_dim: Number of observation features.
+        """
+        super().__init__()
+        if not isinstance(input_dim, int) or input_dim <= 0:
+            raise ValueError("input_dim must be a positive integer")
+        self.register_buffer("mean", torch.zeros(input_dim))
+        self.register_buffer("std", torch.ones(input_dim))
+
+    def set_statistics(self, mean, std, min_std=1e-3):
+        """Install the feature means and standard deviations.
+
+        Args:
+            mean: Per-feature mean, shaped (input_dim,).
+            std: Per-feature standard deviation, shaped (input_dim,).
+            min_std: Lower bound applied to the standard deviations.
+        """
+        mean = torch.as_tensor(mean, dtype=torch.float32).reshape(-1)
+        std = torch.as_tensor(std, dtype=torch.float32).reshape(-1)
+        if mean.shape != self.mean.shape or std.shape != self.std.shape:
+            raise ValueError("statistics must match the observation size")
+        if not torch.isfinite(mean).all() or not torch.isfinite(std).all():
+            raise ValueError("statistics must be finite")
+        self.mean.copy_(mean.to(self.mean.device))
+        self.std.copy_(torch.clamp(std, min=float(min_std)).to(self.std.device))
+
+    def forward(self, state):
+        """Return standardized observations.
+
+        Args:
+            state: Observation tensor whose last dimension is ``input_dim``.
+
+        Returns:
+            Tensor ``(state - mean) / std`` with the same shape.
+        """
+        return (state - self.mean) / self.std
+
+
+def set_observation_statistics(modules, mean, std, min_std=1e-3):
+    """Install normalization statistics in every module that has a normalizer.
+
+    Args:
+        modules: Iterable of modules (actors, backbones, or critics).
+        mean: Per-feature mean of the observations.
+        std: Per-feature standard deviation of the observations.
+        min_std: Lower bound applied to the standard deviations.
+
+    Returns:
+        Number of normalizers updated.
+    """
+    updated = 0
+    for module in modules:
+        for child in module.modules():
+            if isinstance(child, ObservationNormalizer):
+                child.set_statistics(mean, std, min_std=min_std)
+                updated += 1
+    return updated
+
+
 class BaseActorBackbone(nn.Module, ABC):
     """Abstract feature extractor interface for actor networks."""
 
@@ -55,7 +125,9 @@ class BaseActorBackbone(nn.Module, ABC):
 class MLPActorBackbone(BaseActorBackbone):
     """Fully connected actor feature extractor with configurable depth."""
 
-    def __init__(self, input_dim, hidden_dims, activation_fn):
+    def __init__(
+        self, input_dim, hidden_dims, activation_fn, normalize_observations=False
+    ):
         """Create an MLP backbone.
 
         Args:
@@ -63,11 +135,16 @@ class MLPActorBackbone(BaseActorBackbone):
             hidden_dims: Width of each hidden layer. An empty sequence uses the
                 observation directly as the latent representation.
             activation_fn: Zero-argument activation module constructor.
+            normalize_observations: Whether to standardize the observations
+                with an ``ObservationNormalizer`` before the first layer.
         """
         if any(not isinstance(width, int) or width <= 0 for width in hidden_dims):
             raise ValueError("hidden_dims must contain positive integers")
         latent_dim = hidden_dims[-1] if hidden_dims else input_dim
         super().__init__(input_dim, latent_dim)
+        self.observation_normalizer = (
+            ObservationNormalizer(input_dim) if normalize_observations else None
+        )
         self.network = (
             _build_mlp(input_dim, hidden_dims, activation_fn)
             if hidden_dims
@@ -75,7 +152,16 @@ class MLPActorBackbone(BaseActorBackbone):
         )
 
     def forward(self, state):
-        """Return latent features for a batch of observations."""
+        """Return latent features for a batch of observations.
+
+        Args:
+            state: Observation tensor shaped (batch, input_dim).
+
+        Returns:
+            Latent feature tensor shaped (batch, latent_dim).
+        """
+        if self.observation_normalizer is not None:
+            state = self.observation_normalizer(state)
         return self.network(state)
 
 
@@ -180,15 +266,22 @@ class SingleCritic(nn.Module):
 class UnifiedCritics(nn.Module):
     """Three independent critics sharing an identical network architecture."""
 
-    def __init__(self, input_dim, hidden_dims, activation_fn):
+    def __init__(
+        self, input_dim, hidden_dims, activation_fn, normalize_observations=False
+    ):
         """Create reward, voltage-ripple, and circulating-current critics.
 
         Args:
             input_dim: Number of observation features.
             hidden_dims: Shared hidden-layer widths for all three critics.
             activation_fn: Shared activation module constructor.
+            normalize_observations: Whether to standardize the observations
+                with an ``ObservationNormalizer`` shared by the three critics.
         """
         super().__init__()
+        self.observation_normalizer = (
+            ObservationNormalizer(input_dim) if normalize_observations else None
+        )
         self.value_reward = SingleCritic(input_dim, hidden_dims, activation_fn)
         self.value_ripple_cost = SingleCritic(
             input_dim, hidden_dims, activation_fn
@@ -198,7 +291,23 @@ class UnifiedCritics(nn.Module):
         )
 
     def forward(self, state):
-        """Return reward and both cost value estimates."""
+        """Return reward and both cost value estimates.
+
+        Args:
+            state: One observation shaped (obs_dim,) or a batch shaped
+                (batch, obs_dim), as a tensor or an array.
+
+        Returns:
+            Tuple with the reward, ripple-cost, and circulating-cost values,
+            each shaped (batch,), or scalars for a single observation.
+        """
+        if self.observation_normalizer is not None:
+            state = torch.as_tensor(
+                state,
+                dtype=torch.float32,
+                device=self.observation_normalizer.mean.device,
+            )
+            state = self.observation_normalizer(state)
         return (
             self.value_reward(state),
             self.value_ripple_cost(state),

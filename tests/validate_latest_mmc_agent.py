@@ -19,16 +19,22 @@ from main import (
     DC_LINK_VOLTAGE,
     FILTER_INDUCTANCE,
     FILTER_RESISTANCE,
-    PPO_HYPERPARAMETERS,
+    REFERENCE_AMPLITUDE,
+    REFERENCE_FREQUENCY,
+    REFERENCE_PHASE_DEGREES,
     SEED,
+    VALIDATION_DURATION,
     VOLTAGE_BASE,
-    balanced_phase_reference,
+    SinusoidalReference,
     create_validation_env,
+    load_actor_from_checkpoint,
     set_random_seed,
 )
-from src.ppo_eal_networks import FlexibleActor, MLPActorBackbone
+from src.ppo_eal_training import greedy_action
 
 USE_MAIN_ELECTRICAL_PARAMETERS = True # define se os parâmetros elétricos devem ser carregados de main.py ou do checkpoint do modelo salvo
+# Acao mais provavel em cada passo, como no C Block do PSIM
+USE_DETERMINISTIC_ACTIONS = True
 
 
 def find_latest_model():
@@ -113,10 +119,23 @@ def get_num_phases(checkpoint, model_path):
     include_current_reference = checkpoint.get(
         "include_current_reference_in_observation"
     )
+    optional_flags = [
+        checkpoint.get(name, False)
+        for name in (
+            "include_reference_quadrature_in_observation",
+            "include_arm_currents_in_observation",
+            "include_capacitor_voltage_ranks_in_observation",
+        )
+    ]
+    if any(not isinstance(flag, bool) for flag in optional_flags):
+        raise ValueError("Metadados de observação inválidos")
+    include_quadrature, include_arm_currents, include_ranks = optional_flags
+    extra_phase_components = int(include_quadrature) + 2 * int(include_arm_currents)
+    submodule_features = num_submodules * (1 + int(include_ranks))
     if include_current_reference is None:
         valid_observation_dims = {
-            2 * num_phases + num_submodules,
-            3 * num_phases + num_submodules,
+            (2 + extra_phase_components) * num_phases + submodule_features,
+            (3 + extra_phase_components) * num_phases + submodule_features,
         }
         if observation_dim not in valid_observation_dims:
             raise ValueError(
@@ -127,9 +146,11 @@ def get_num_phases(checkpoint, model_path):
             raise ValueError(
                 "Metadata include_current_reference_in_observation inválida"
             )
-        observation_components = 3 if include_current_reference else 2
+        observation_components = (
+            (3 if include_current_reference else 2) + extra_phase_components
+        )
         expected_observation_dim = (
-            observation_components * num_phases + num_submodules
+            observation_components * num_phases + submodule_features
         )
         if observation_dim != expected_observation_dim:
             raise ValueError(
@@ -139,32 +160,15 @@ def get_num_phases(checkpoint, model_path):
 
 
 def main():
-    """Load the latest agent, simulate 0.1 seconds, and plot the results."""
-    # model_path = find_latest_model()
-    model_path = "../models/ppo_eal_mmc_monofasico_20261210_003751.pt"
+    """Load the latest agent, simulate the validation time, and plot it."""
+    model_path = find_latest_model()  # o modelo mais recente da pasta models
+    # model_path = Path("../models/ppo_eal_mmc_monofasico_20261210_003751.pt")
     print(f"Modelo selecionado: {model_path}", flush=True)
 
     checkpoint = torch.load(model_path, map_location="cpu", weights_only=False)
     seed = checkpoint.get("seed", SEED)
     set_random_seed(seed)
-    observation_dim = int(checkpoint["observation_dim"])
-    num_submodules = int(checkpoint["num_submodules"])
-    num_phases = get_num_phases(checkpoint, model_path)
-    hyperparameters = checkpoint.get(
-        "ppo_hyperparameters", PPO_HYPERPARAMETERS
-    )
-
-    actor = FlexibleActor(
-        num_submodules,
-        MLPActorBackbone(
-            observation_dim,
-            hidden_dims=[hyperparameters["actor_width"]]
-            * hyperparameters["actor_depth"],
-            activation_fn=hyperparameters["actor_activation"],
-        ),
-    )
-    actor.load_state_dict(checkpoint["actor"])
-    actor.eval()
+    num_phases = get_num_phases(checkpoint, Path(model_path))
 
     if USE_MAIN_ELECTRICAL_PARAMETERS:
         checkpoint = apply_main_electrical_parameters(checkpoint)
@@ -172,14 +176,20 @@ def main():
     else:
         print("Parâmetros elétricos carregados do checkpoint", flush=True)
 
-    env = create_validation_env(checkpoint)
+    env = create_validation_env(checkpoint, duration=VALIDATION_DURATION)
+    actor = load_actor_from_checkpoint(checkpoint, env)
+    reference = SinusoidalReference(
+        REFERENCE_AMPLITUDE,
+        REFERENCE_FREQUENCY,
+        REFERENCE_PHASE_DEGREES,
+        num_phases=num_phases,
+    )
     observation, _ = env.reset(
         seed=seed,
         options={
-            "current_reference": balanced_phase_reference(
-                0.0, num_phases=num_phases
-            )
-        }
+            "current_reference": reference(0.0),
+            "current_reference_quadrature": reference.quadrature(0.0),
+        },
     )
 
     sample_times = []
@@ -188,25 +198,27 @@ def main():
     costs = []
     rewards = []
     capacitor_voltage_ripples = []
+    capacitor_voltages_history = []
 
     total_control_steps = env.episode_steps
     progress_interval = max(1, total_control_steps // 100)
 
     with torch.no_grad():
         for control_step in range(total_control_steps):
+            if USE_DETERMINISTIC_ACTIONS:
+                action_array = greedy_action(actor, observation)
+            else:
+                state = torch.as_tensor(
+                    observation, dtype=torch.float32, device="cpu"
+                )
+                action, _, _ = actor.get_action_and_value(state, action=None)
+                action_array = action.detach().cpu().numpy()
+
             sample_time = env._simulation_time
             env.set_current_reference(
-                balanced_phase_reference(
-                    sample_time, num_phases=num_phases
-                )
+                reference(sample_time),
+                quadrature=reference.quadrature(sample_time),
             )
-
-            state = torch.as_tensor(
-                observation, dtype=torch.float32, device="cpu"
-            )
-            action, _, _ = actor.get_action_and_value(state, action=None)
-            action_array = action.detach().cpu().numpy()
-
             observation, reward, terminated, truncated, info = env.step(
                 action_array
             )
@@ -216,11 +228,12 @@ def main():
             costs.append(info["costs"])
             rewards.append(float(reward))
 
-            capacitor_voltages = env._state[:env.num_cells]
+            capacitor_voltages = env.get_measurements()["capacitor_voltages"]
+            capacitor_voltages_history.append(capacitor_voltages)
             capacitor_voltage_ripples.append(
                 np.max(
-                    np.abs(capacitor_voltages - mmc.Vc0)
-                    / mmc.Vc0
+                    np.abs(capacitor_voltages - env.voltage_base)
+                    / env.voltage_base
                 )
             )
 
@@ -250,6 +263,7 @@ def main():
     references = np.asarray(references)
     costs = np.asarray(costs)
     capacitor_voltage_ripples = np.asarray(capacitor_voltage_ripples)
+    capacitor_voltages_history = np.asarray(capacitor_voltages_history)
 
     load_currents = phase_outputs[:, :, 2]
     tracking_errors = references - load_currents
@@ -372,6 +386,14 @@ def main():
     plt.legend()
 
     plt.figure()
+    plt.plot(sample_times, capacitor_voltages_history, linewidth=0.8)
+    plt.axhline(env.voltage_base, color="k", linestyle="--", linewidth=1)
+    plt.xlabel("Tempo (s)")
+    plt.ylabel("Tensão (V)")
+    plt.title("Tensões dos capacitores dos submódulos")
+    plt.grid(True)
+
+    plt.figure()
     plt.step(
         sample_times,
         costs[:, 0],
@@ -385,10 +407,8 @@ def main():
         label="Corrente circulante 2ª harmônica",
     )
     plt.xlabel("Tempo (s)")
-    plt.ylabel("Custo indicador")
+    plt.ylabel("Excesso relativo sobre o limite")
     plt.title("Custos de segurança por amostra do agente")
-    plt.ylim(-0.05, 1.05)
-    plt.yticks([0, 1])
     plt.grid(True)
     plt.legend()
 

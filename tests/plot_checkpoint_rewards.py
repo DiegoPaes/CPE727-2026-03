@@ -50,7 +50,7 @@ def collect_checkpoint_rewards(checkpoint_directory):
         mean_rewards.append(mean_reward)
         print(
             f"Iteração {iteration}: "
-            f"recompensa média = {summary['mean_reward']:.6f}",
+            f"recompensa média = {mean_reward:.6f}",
             flush=True,
         )
 

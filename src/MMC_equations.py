@@ -141,6 +141,7 @@ def reset_simulation(
     filter_resistance=Rf,
     filter_inductance=Lf,
     submodules_per_arm=N,
+    initial_capacitor_voltages=None,
 ):
     """Reinitialize the solver state, switching commands, and filters.
 
@@ -148,6 +149,17 @@ def reset_simulation(
         time_step: Integration period in seconds.
         control_substeps: Solver steps between controller samples.
         num_phases: Number of phase legs, defaulting to the current setting.
+        dc_link_voltage: Total DC-link voltage in volts.
+        capacitance: Submodule capacitance in farads.
+        arm_resistance: Arm resistance in ohms.
+        arm_inductance: Arm inductance in henries.
+        filter_resistance: Load resistance in ohms.
+        filter_inductance: Load inductance in henries.
+        submodules_per_arm: Number of submodules in each arm.
+        initial_capacitor_voltages: Optional initial voltage of each
+            submodule capacitor in volts, ordered as the state vector. When
+            omitted, every capacitor starts at ``dc_link_voltage /
+            submodules_per_arm``.
 
     Returns:
         A copy of the initial physical state vector.
@@ -182,6 +194,16 @@ def reset_simulation(
         FiltroPassaBanda120Hz() for _ in range(phases)
     ]
     x = np.array([Vc0 for _ in range(2 * N * phases)] + [0.0 for _ in range(2 * phases)])
+    if initial_capacitor_voltages is not None:
+        initial_voltages = np.asarray(initial_capacitor_voltages, dtype=float)
+        if initial_voltages.shape != (2 * N * phases,):
+            raise ValueError(
+                "initial_capacitor_voltages must have shape "
+                f"({2 * N * phases},)"
+            )
+        if not np.all(np.isfinite(initial_voltages)):
+            raise ValueError("initial_capacitor_voltages must be finite")
+        x[:2 * N * phases] = initial_voltages
     return x.copy()
 
 

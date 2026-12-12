@@ -1,27 +1,62 @@
-"""Train and validate PPO-EAL control for the configurable-phase MMC."""
+"""Train and validate PPO-EAL control for the configurable-phase MMC.
 
+Pipeline executed by ``python main.py``:
+
+1. Training environment with the same plant as the PSIM model and one agent
+   decision every 50 us. The solver integrates each decision with a single
+   RK4 step of 50 us: the switching states only change at the decision
+   instants, and this gives the same waveforms as 50 steps of 1 us, about
+   17 times faster.
+2. Imitation pretraining (``src/ppo_eal_training.py``): the actor imitates
+   the classical controller ``ClassicalMMCController`` of ``src/MMCEnv.py``
+   (current control, energy and circulating-current control, NLM, and
+   capacitor-voltage sorting) through behavior cloning followed by DAgger.
+3. PPO-EAL fine-tuning of the imitated actor with the capacitor-voltage
+   ripple and second-harmonic circulating-current constraints. The
+   fine-tuning runs until the total time reaches ``TRAINING_TIME_BUDGET_HOURS``
+   (or ``TRAINING_EPISODES`` iterations, whichever comes first).
+4. Deterministic evaluations during the fine-tuning keep the best actor:
+   cases starting at nominal capacitor voltages and cases starting with
+   imbalanced capacitors, compared with the classical controller. The best
+   actor is saved in ``models/`` and validated for 0.6 s, the PSIM
+   simulation time.
+"""
+
+import copy
 from datetime import datetime
-from functools import partial
 from pathlib import Path
 import random
+from time import monotonic
 
 import numpy as np
 import torch
 from torch import nn
 
-from src.MMCEnv import MMCEnv
+from src.MMCEnv import ClassicalMMCController, MMCEnv
 from src.ppo_eal_networks import (
     FlexibleActor,
     MLPActorBackbone,
     UnifiedCritics,
+    set_observation_statistics,
 )
-from src.ppo_eal_training import PPOEALTrainer
+from src.ppo_eal_training import (
+    PPOEALTrainer,
+    evaluate_policy,
+    format_duration,
+    greedy_action,
+    observation_metadata,
+    run_imitation_pretraining,
+)
 
 
 PROJECT_DIRECTORY = Path(__file__).resolve().parent
 SEED = 42
+# Redes pequenas avaliadas uma observacao por vez (coleta e avaliacao) rodam
+# mais rapido com uma unica thread do PyTorch; os lotes de treino usam todas.
+TORCH_NUM_THREADS = 1
+TORCH_TRAINING_THREADS = torch.get_num_threads()
 
-# Parametros eletricos do MMC
+# Parametros eletricos do MMC (iguais aos da planta do PSIM)
 NUM_PHASES = 1
 NUM_SUBMODULES_PER_ARM = 10
 DC_LINK_VOLTAGE = 8e3
@@ -34,68 +69,125 @@ CURRENT_BASE = 100 #325.0
 VOLTAGE_BASE = DC_LINK_VOLTAGE / NUM_SUBMODULES_PER_ARM
 
 # Referencias de corrente em amperes
-REFERENCE_AMPLITUDE = 70.0 # usado apenas na validação de 0.1 s, durante o treinamento a referencia é randomizada
-REFERENCE_FREQUENCY = 60.0  #usado apenas na validação de 0.1 s, durante o treinamento a referencia é randomizada
+REFERENCE_AMPLITUDE = 100.0 # usado apenas na validação, durante o treinamento a referencia é randomizada
+REFERENCE_FREQUENCY = 60.0  #usado apenas na validação, durante o treinamento a referencia é randomizada
 REFERENCE_PHASE_DEGREES = 230.0
-REFERENCE_AMPLITUDE_RANGE = (99.99, 100.01)
+
+# Treino: amplitude e fase sorteadas a cada episodio, para o agente aprender a
+# faixa de operacao inteira e nao uma unica trajetoria.
+REFERENCE_AMPLITUDE_RANGE = (50.0, 110.0)
 REFERENCE_FREQUENCY_RANGE = (59.99, 60.01)
-REFERENCE_PHASE_RANGE = (0.0, 0.001)
+REFERENCE_PHASE_RANGE = (0.0, 2 * np.pi)
 
 # Configuracao da simulacao e seguranca
-TRAINING_EPISODES = 3000
-SIMULATION_TIME_STEP = 1e-6
-CONTROL_SUBSTEPS = 50
-VALIDATION_DURATION = 0.1
+# Duracao do treino: o ajuste fino PPO-EAL para quando o tempo total
+# (imitacao + PPO) chega a TRAINING_TIME_BUDGET_HOURS ou quando completa
+# TRAINING_EPISODES iteracoes, o que vier primeiro. Com None, vale so o
+# numero de iteracoes.
+TRAINING_TIME_BUDGET_HOURS = 4.0
+# Limite de iteracoes PPO-EAL (cada uma = 1 episodio de 0,2 s)
+TRAINING_EPISODES = 10000
+# Tempo reservado no fim para salvar os modelos e rodar as validacoes
+FINAL_STAGE_RESERVE_SECONDS = 120.0
+# Um passo RK4 por decisao (validado contra 50 passos de 1 us)
+SIMULATION_TIME_STEP = 50e-6
+CONTROL_SUBSTEPS = 1
+VALIDATION_DURATION = 0.6  # mesmo tempo de simulacao do PSIM
 ENABLE_VOLTAGE_RIPPLE_COST = True
-ENABLE_CIRCULATING_CURRENT_COST = False
-ENABLE_LOAD_PRE_TRAINED_LAMBDAS = True
+ENABLE_CIRCULATING_CURRENT_COST = True
+ENABLE_LOAD_PRE_TRAINED_LAMBDAS = False
 INCLUDE_CURRENT_REFERENCE_IN_OBSERVATION = True
+# Observacao ampliada: quadratura da referencia, correntes de braco e posicao
+# (rank) de cada capacitor no seu braco, que e o que um sorting usa.
+INCLUDE_REFERENCE_QUADRATURE_IN_OBSERVATION = True
+INCLUDE_ARM_CURRENTS_IN_OBSERVATION = True
+INCLUDE_CAPACITOR_VOLTAGE_RANKS_IN_OBSERVATION = True
+CAPACITOR_VOLTAGE_DEVIATION_SCALE = 10.0  # observa (v_C/V_base - 1)*10
+# Padroniza as entradas das redes com estatisticas dos dados do especialista
+NORMALIZE_OBSERVATIONS = True
+# Estado inicial sorteado: desvio individual e desvio comum por braco.
+INITIAL_CAPACITOR_VOLTAGE_SPREAD = 0.03
+INITIAL_ARM_VOLTAGE_OFFSET = 0.05
 VOLTAGE_RIPPLE_LIMIT = 0.04
 CIRCULATING_CURRENT_LIMIT_PU = 0.04
-PRETRAINED_MODEL_PATH = (
-    PROJECT_DIRECTORY
-    / "models"
-    # / "ppo_eal_mmc_monofasico_20261201_233257.pt"
-    / "ppo_eal_mmc_monofasico_20261129_172753_basic.pt" # esse funciona muito bem
-    #/ "ppo_eal_mmc_monofasico_20261209_135957.pt" 
-    # / "ppo_eal_mmc_monofasico_20261210_003751.pt"
-)
+PRETRAINED_MODEL_PATH = None  # com a observacao nova, os modelos antigos nao servem
 # PRETRAINED_MODEL_PATH = (
 #     PROJECT_DIRECTORY
-#     / "checkpoints"
-#     / "ppo_eal_iteration_0750.pt"
+#     / "models"
+#     / "ppo_eal_mmc_monofasico_AAAAMMDD_HHMMSS_imitacao.pt"
 # )
-# PRETRAINED_MODEL_PATH = None  # descomente para treinar do zero
 
-# Hiperparametros do modelo PPO-EAL
+# Pre-treino por imitacao do controlador classico (ignorado quando
+# PRETRAINED_MODEL_PATH e informado)
+RUN_IMITATION_PRETRAINING = True
+EXPERT_CONTROLLER_GAINS = {
+    "current_gain": 0.5,
+    "circulating_gain": 0.5,
+    "energy_gain": 150.0,
+    "balance_gain": 300.0,
+}
+IMITATION_SETTINGS = {
+    "expert_episodes": 30,
+    "dagger_iterations": 4,
+    "dagger_episodes": 10,
+    "dagger_expert_probability": 0.5,
+    "epochs": 40,
+    "dagger_epochs": 20,
+    "batch_size": 1024,
+    "learning_rate": 1e-3,
+    "weight_decay": 0.0,
+    "label_smoothing": 0.02,
+    "validation_fraction": 0.1,
+    "normalizer_min_std": 1e-3,
+    "training_threads": TORCH_TRAINING_THREADS,
+}
+
+# Hiperparametros do modelo PPO-EAL (ajuste fino a partir do ator imitado)
 PPO_HYPERPARAMETERS = {
     "actor_depth": 5,
     "actor_width": 256,
-    "actor_learning_rate": 5e-5,#1e-4,
+    "actor_learning_rate": 1e-5,
     "actor_activation": nn.ReLU,
     "critic_depth": 3,
     "critic_width": 256,
-    "critic_learning_rate": 5e-4, #1e-3
+    "critic_learning_rate": 3e-4,
     "critic_activation": nn.ReLU,
-    "lambda_initial_value": 3.0,
-    "lambda_learning_rate": 2e-4, #1e-2,
-    "lambda_momentum": 0.05, #0.1,
+    "lambda_initial_value": 1.0,
+    "lambda_learning_rate": 1e-2,
+    "lambda_momentum": 0.05,
     "cost_tolerances": (0.01, 0.01), # excesso relativo medio tolerado por rollout (ripple e corrente circulante)
     "beta_penalty": 1.0,
-    "gamma": 0.99,
-    "gae_lambda": 0.95,
+    "gamma": 0.995,  # horizonte efetivo de ~200 decisoes (10 ms)
+    "gae_lambda": 0.97,
     "ppo_clip_epsilon": 0.2,
     "advantage_norm_epsilon": 1e-8,
-    "entropy_coefficient": 1e-2,#1e-3,
-    "target_kl": 0.01, #0.03,
-    "rollout_steps": 800,
+    "entropy_coefficient": 1e-4,
+    "target_kl": 0.01,
+    "rollout_steps": 4000,  # 0,2 s de simulacao por iteracao
     "ppo_epochs": 10,
-    "minibatch_size": 800,
+    "minibatch_size": 1000,
+    "critic_warmup_iterations": 10,  # so os criticos aprendem nas primeiras iteracoes
+    "cost_advantage_std_floor": 0.05,
+    "zero_cost_advantages_without_violation": True,
+    "rollout_num_threads": TORCH_NUM_THREADS,
+    "update_num_threads": TORCH_TRAINING_THREADS,
 }
-CHECKPOINT_INTERVAL = 50
+CHECKPOINT_INTERVAL = 100  # cada checkpoint ocupa cerca de 9 MB
 LOG_INTERVAL = 10
-ROLLOUT_LOG_INTERVAL = 100
-MINIBATCH_LOG_INTERVAL = 10
+ROLLOUT_LOG_INTERVAL = 0
+MINIBATCH_LOG_INTERVAL = 0
+# Avaliacao deterministica periodica com os capacitores partindo de 800 V
+# (amplitude em A, fase em graus)
+EVALUATION_INTERVAL = 20
+EVALUATION_DURATION = 0.2
+EVALUATION_REFERENCES = ((100.0, 0.0), (70.0, 230.0))
+# Casos de recuperacao (amplitude em A, fase em graus, semente do estado
+# inicial sorteado): a semente 1044 comeca com cerca de 8 % de diferenca
+# entre os bracos e a 1058 com a energia total 3,7 % abaixo da nominal
+EVALUATION_RECOVERY_CASES = ((55.0, 120.0, 1044), (90.0, 300.0, 1058))
+# Na recuperacao, o custo C1 medio pode passar o do controlador classico em
+# no maximo esta fracao
+EVALUATION_RECOVERY_C1_MARGIN = 0.05
 
 
 def set_random_seed(seed):
@@ -140,8 +232,54 @@ def create_mmc_env(
     ),
     voltage_ripple_limit=VOLTAGE_RIPPLE_LIMIT,
     circulating_current_limit_pu=CIRCULATING_CURRENT_LIMIT_PU,
+    include_reference_quadrature_in_observation=(
+        INCLUDE_REFERENCE_QUADRATURE_IN_OBSERVATION
+    ),
+    include_arm_currents_in_observation=INCLUDE_ARM_CURRENTS_IN_OBSERVATION,
+    include_capacitor_voltage_ranks_in_observation=(
+        INCLUDE_CAPACITOR_VOLTAGE_RANKS_IN_OBSERVATION
+    ),
+    capacitor_voltage_deviation_scale=CAPACITOR_VOLTAGE_DEVIATION_SCALE,
+    initial_capacitor_voltage_spread=0.0,
+    initial_arm_voltage_offset=0.0,
 ):
-    """Create an MMC environment using the configured physical limits."""
+    """Create an MMC environment using the configured physical limits.
+
+    Args:
+        episode_duration: Maximum simulated time per episode in seconds.
+        time_step: Solver integration period in seconds.
+        control_substeps: Solver steps held for each agent decision.
+        num_phases: Number of converter legs.
+        num_submodules_per_arm: Full-Bridge submodules in each arm.
+        dc_link_voltage: DC-link voltage in volts.
+        capacitance: Submodule capacitance in farads.
+        arm_resistance: Arm resistance in ohms.
+        arm_inductance: Arm inductance in henries.
+        filter_resistance: AC-side (load) resistance in ohms.
+        filter_inductance: AC-side (load) inductance in henries.
+        current_base: Current base used by the observation and the reward.
+        voltage_base: Capacitor-voltage base in volts.
+        include_current_reference_in_observation: Whether the observation
+            carries the current reference.
+        voltage_ripple_limit: Allowed relative capacitor-voltage deviation.
+        circulating_current_limit_pu: Allowed second-harmonic circulating
+            current in per unit of ``current_base``.
+        include_reference_quadrature_in_observation: Whether the observation
+            carries the reference shifted by +90 degrees.
+        include_arm_currents_in_observation: Whether the observation carries
+            the upper and lower arm currents.
+        include_capacitor_voltage_ranks_in_observation: Whether the
+            observation carries the rank of each capacitor inside its arm.
+        capacitor_voltage_deviation_scale: Gain applied to
+            ``v_C / voltage_base - 1``, or ``None`` for ``v_C / voltage_base``.
+        initial_capacitor_voltage_spread: Relative per-submodule spread of
+            the initial capacitor voltages.
+        initial_arm_voltage_offset: Relative per-arm offset of the initial
+            capacitor voltages.
+
+    Returns:
+        Configured ``MMCEnv`` instance.
+    """
     return MMCEnv(
         episode_duration=episode_duration,
         time_step=time_step,
@@ -161,11 +299,28 @@ def create_mmc_env(
         ),
         voltage_ripple_limit=voltage_ripple_limit,
         circulating_current_limit_pu=circulating_current_limit_pu,
+        include_reference_quadrature_in_observation=(
+            include_reference_quadrature_in_observation
+        ),
+        include_arm_currents_in_observation=include_arm_currents_in_observation,
+        include_capacitor_voltage_ranks_in_observation=(
+            include_capacitor_voltage_ranks_in_observation
+        ),
+        capacitor_voltage_deviation_scale=capacitor_voltage_deviation_scale,
+        initial_capacitor_voltage_spread=initial_capacitor_voltage_spread,
+        initial_arm_voltage_offset=initial_arm_voltage_offset,
     )
 
 
 def create_training_env():
-    """Create an MMC environment with one physical episode per PPO rollout."""
+    """Create an MMC environment with one physical episode per PPO rollout.
+
+    Each episode starts from randomized capacitor voltages, so the agent also
+    learns to recover the balance and the stored energy.
+
+    Returns:
+        ``MMCEnv`` whose episode lasts exactly one PPO rollout.
+    """
     control_interval = SIMULATION_TIME_STEP * CONTROL_SUBSTEPS
     episode_duration = (
         PPO_HYPERPARAMETERS["rollout_steps"] * control_interval
@@ -175,6 +330,8 @@ def create_training_env():
         time_step=SIMULATION_TIME_STEP,
         control_substeps=CONTROL_SUBSTEPS,
         num_phases=NUM_PHASES,
+        initial_capacitor_voltage_spread=INITIAL_CAPACITOR_VOLTAGE_SPREAD,
+        initial_arm_voltage_offset=INITIAL_ARM_VOLTAGE_OFFSET,
     )
 
 
@@ -195,6 +352,61 @@ def balanced_phase_reference(time, num_phases=NUM_PHASES):
         + np.deg2rad(REFERENCE_PHASE_DEGREES)
         + phase_angles
     )
+
+
+class SinusoidalReference:
+    """Balanced sinusoidal phase-current reference with fixed parameters."""
+
+    def __init__(self, amplitude, frequency, phase_degrees, num_phases=NUM_PHASES):
+        """Store the reference parameters.
+
+        Args:
+            amplitude: Peak current in amperes.
+            frequency: Frequency in hertz.
+            phase_degrees: Phase of the first phase in degrees.
+            num_phases: Number of phase currents.
+        """
+        self.amplitude = float(amplitude)
+        self.frequency = float(frequency)
+        self.phase = float(np.deg2rad(phase_degrees))
+        self.num_phases = int(num_phases)
+
+    def _angles(self, time):
+        """Return the instantaneous angle of every phase.
+
+        Args:
+            time: Simulation time in seconds.
+
+        Returns:
+            Array with one angle in radians per phase.
+        """
+        return (
+            2 * np.pi * self.frequency * time
+            + self.phase
+            - 2 * np.pi * np.arange(self.num_phases) / self.num_phases
+        )
+
+    def __call__(self, time):
+        """Return the instantaneous phase references.
+
+        Args:
+            time: Simulation time in seconds.
+
+        Returns:
+            Array with one current reference in amperes per phase.
+        """
+        return self.amplitude * np.sin(self._angles(time))
+
+    def quadrature(self, time):
+        """Return the references shifted by +90 degrees.
+
+        Args:
+            time: Simulation time in seconds.
+
+        Returns:
+            Array with one quadrature reference in amperes per phase.
+        """
+        return self.amplitude * np.cos(self._angles(time))
 
 
 class RandomizedPhaseReference:
@@ -264,95 +476,449 @@ class RandomizedPhaseReference:
             "phase": self.phase,
         }
 
-    def __call__(self, time):
-        """Return instantaneous phase references for the active episode."""
+    def _angles(self, time):
+        """Return the instantaneous angle of every phase.
+
+        Args:
+            time: Simulation time in seconds.
+
+        Returns:
+            Array with one angle in radians per phase.
+
+        Raises:
+            RuntimeError: If no episode parameters were sampled yet.
+        """
         if self.amplitude is None:
             raise RuntimeError("Call reset_episode() before generating a reference")
         angular_frequency = 2 * np.pi * self.frequency
         phase_offsets = -2 * np.pi * np.arange(self.num_phases) / self.num_phases
-        return self.amplitude * np.sin(
-            angular_frequency * time + self.phase + phase_offsets
+        return angular_frequency * time + self.phase + phase_offsets
+
+    def __call__(self, time):
+        """Return instantaneous phase references for the active episode.
+
+        Args:
+            time: Simulation time in seconds.
+
+        Returns:
+            Array with one current reference in amperes per phase.
+        """
+        return self.amplitude * np.sin(self._angles(time))
+
+    def quadrature(self, time):
+        """Return the references shifted by +90 degrees for the active episode.
+
+        Args:
+            time: Simulation time in seconds.
+
+        Returns:
+            Array with one quadrature reference in amperes per phase.
+        """
+        return self.amplitude * np.cos(self._angles(time))
+
+
+def build_actor(observation_dim, num_submodules, hyperparameters, normalize):
+    """Create the PPO-EAL actor.
+
+    Args:
+        observation_dim: Number of observation features.
+        num_submodules: Number of controlled submodules.
+        hyperparameters: Dictionary with the actor depth, width, activation.
+        normalize: Whether the backbone standardizes its inputs.
+
+    Returns:
+        ``FlexibleActor`` instance.
+    """
+    return FlexibleActor(
+        num_submodules,
+        MLPActorBackbone(
+            observation_dim,
+            hidden_dims=[hyperparameters["actor_width"]]
+            * hyperparameters["actor_depth"],
+            activation_fn=hyperparameters["actor_activation"],
+            normalize_observations=normalize,
+        ),
+    )
+
+
+def build_critics(observation_dim, hyperparameters, normalize):
+    """Create the reward, ripple-cost, and circulating-cost critics.
+
+    Args:
+        observation_dim: Number of observation features.
+        hyperparameters: Dictionary with the critic depth, width, activation.
+        normalize: Whether the critics standardize their inputs.
+
+    Returns:
+        ``UnifiedCritics`` instance.
+    """
+    return UnifiedCritics(
+        observation_dim,
+        hidden_dims=[hyperparameters["critic_width"]]
+        * hyperparameters["critic_depth"],
+        activation_fn=hyperparameters["critic_activation"],
+        normalize_observations=normalize,
+    )
+
+
+def create_expert_controller(env):
+    """Create the classical controller used as imitation expert.
+
+    Args:
+        env: Environment whose plant parameters the controller uses.
+
+    Returns:
+        ``ClassicalMMCController`` instance.
+    """
+    return ClassicalMMCController.from_env(
+        env,
+        reference_frequency=REFERENCE_FREQUENCY,
+        **EXPERT_CONTROLLER_GAINS,
+    )
+
+
+def run_evaluation_cases(policy, duration=EVALUATION_DURATION):
+    """Run the nominal and the recovery evaluation cases for a policy.
+
+    Args:
+        policy: Callable ``policy(observation, env)`` returning an action.
+        duration: Simulated time of each case in seconds.
+
+    Returns:
+        Tuple ``(nominal_results, recovery_results)`` with the dictionaries
+        returned by ``evaluate_policy``.
+    """
+    nominal_env = create_mmc_env(episode_duration=duration)
+    nominal_results = [
+        evaluate_policy(
+            nominal_env,
+            SinusoidalReference(amplitude, REFERENCE_FREQUENCY, phase_degrees),
+            policy,
         )
+        for amplitude, phase_degrees in EVALUATION_REFERENCES
+    ]
+    recovery_env = create_mmc_env(
+        episode_duration=duration,
+        initial_capacitor_voltage_spread=INITIAL_CAPACITOR_VOLTAGE_SPREAD,
+        initial_arm_voltage_offset=INITIAL_ARM_VOLTAGE_OFFSET,
+    )
+    recovery_results = [
+        evaluate_policy(
+            recovery_env,
+            SinusoidalReference(amplitude, REFERENCE_FREQUENCY, phase_degrees),
+            policy,
+            seed=seed,
+        )
+        for amplitude, phase_degrees, seed in EVALUATION_RECOVERY_CASES
+    ]
+    return nominal_results, recovery_results
 
 
-def save_trained_network(trainer, completed_iterations):
+def summarize_evaluation(nominal_results, recovery_results, recovery_baseline=None):
+    """Combine the evaluation cases into metrics and a selection score.
+
+    An actor is feasible when the mean costs of the nominal cases are within
+    the PPO-EAL tolerances, the mean circulating-current cost of the recovery
+    cases is within its tolerance, and, when a baseline is given, the mean
+    ripple cost of the recovery cases exceeds the baseline by at most
+    ``EVALUATION_RECOVERY_C1_MARGIN``. The initial imbalance makes the ripple
+    cost of the recovery cases positive for any controller, so it is compared
+    with the classical controller instead of the tolerance.
+
+    Args:
+        nominal_results: Results of the cases starting at nominal voltages.
+        recovery_results: Results of the cases starting with imbalanced
+            capacitor voltages (may be empty).
+        recovery_baseline: Optional ``(cost_1, cost_2)`` of the classical
+            controller in the recovery cases.
+
+    Returns:
+        Dictionary with the mean steady-state RMS error of all cases, the
+        largest capacitor deviation of the nominal cases, the mean costs of
+        each group, a feasibility flag, and a sortable score (lower is better:
+        feasible actors first, then smaller error).
+    """
+    all_results = list(nominal_results) + list(recovery_results)
+    rms_error = float(
+        np.mean([result["steady_rms_tracking_error"] for result in all_results])
+    )
+    deviation = float(
+        max(result["max_voltage_deviation"] for result in nominal_results)
+    )
+    cost_1 = float(np.mean([result["mean_cost_1"] for result in nominal_results]))
+    cost_2 = float(np.mean([result["mean_cost_2"] for result in nominal_results]))
+    recovery_cost_1 = 0.0
+    recovery_cost_2 = 0.0
+    if recovery_results:
+        recovery_cost_1 = float(
+            np.mean([result["mean_cost_1"] for result in recovery_results])
+        )
+        recovery_cost_2 = float(
+            np.mean([result["mean_cost_2"] for result in recovery_results])
+        )
+    tolerance_1, tolerance_2 = PPO_HYPERPARAMETERS["cost_tolerances"]
+    excess = (
+        max(0.0, cost_1 - tolerance_1)
+        + max(0.0, cost_2 - tolerance_2)
+        + max(0.0, recovery_cost_2 - tolerance_2)
+    )
+    if recovery_baseline is not None and recovery_results:
+        ripple_limit = (1.0 + EVALUATION_RECOVERY_C1_MARGIN) * recovery_baseline[0]
+        excess += max(0.0, recovery_cost_1 - ripple_limit)
+    feasible = excess == 0.0
+    return {
+        "rms_tracking_error": rms_error,
+        "max_voltage_deviation": deviation,
+        "mean_cost_1": cost_1,
+        "mean_cost_2": cost_2,
+        "recovery_cost_1": recovery_cost_1,
+        "recovery_cost_2": recovery_cost_2,
+        "feasible": feasible,
+        "score": (0 if feasible else 1, rms_error + 100.0 * excess),
+    }
+
+
+def evaluate_actor(actor, duration=EVALUATION_DURATION, recovery_baseline=None):
+    """Evaluate the greedy actor on the evaluation cases and score it.
+
+    Args:
+        actor: Actor to evaluate.
+        duration: Simulated time of each evaluation case in seconds.
+        recovery_baseline: Optional ``(cost_1, cost_2)`` of the classical
+            controller in the recovery cases.
+
+    Returns:
+        Dictionary returned by ``summarize_evaluation``.
+    """
+    device = next(actor.parameters()).device
+    nominal_results, recovery_results = run_evaluation_cases(
+        lambda observation, _env: greedy_action(actor, observation, device),
+        duration,
+    )
+    return summarize_evaluation(nominal_results, recovery_results, recovery_baseline)
+
+
+def evaluate_expert(expert, duration=EVALUATION_DURATION):
+    """Evaluate the classical controller on the evaluation cases.
+
+    Args:
+        expert: ``ClassicalMMCController`` built for the training plant.
+        duration: Simulated time of each evaluation case in seconds.
+
+    Returns:
+        Dictionary returned by ``summarize_evaluation``; its recovery costs
+        are the baseline used to select actors.
+    """
+    nominal_results, recovery_results = run_evaluation_cases(
+        lambda _observation, env: expert.act(env.get_measurements()), duration
+    )
+    return summarize_evaluation(nominal_results, recovery_results)
+
+
+def format_evaluation(evaluation, include_verdict=True):
+    """Return a one-line Portuguese summary of an evaluation.
+
+    Args:
+        evaluation: Dictionary returned by ``summarize_evaluation``.
+        include_verdict: Whether to state if the constraints were met.
+
+    Returns:
+        Text with the mean RMS error, the largest capacitor deviation, the
+        mean costs, and, optionally, whether the constraints were met.
+    """
+    text = (
+        f"erro RMS médio {evaluation['rms_tracking_error']:.3f} A | "
+        "desvio máximo dos capacitores "
+        f"{100 * evaluation['max_voltage_deviation']:.2f} % | "
+        f"custos [{evaluation['mean_cost_1']:.4f}, {evaluation['mean_cost_2']:.4f}]"
+    )
+    if EVALUATION_RECOVERY_CASES and "recovery_cost_1" in evaluation:
+        text += (
+            " | custos na recuperação "
+            f"[{evaluation['recovery_cost_1']:.4f}, "
+            f"{evaluation['recovery_cost_2']:.4f}]"
+        )
+    if include_verdict:
+        text += f" | {'dentro' if evaluation['feasible'] else 'fora'} das restrições"
+    return text
+
+
+class BestActorTracker:
+    """Keep the weights of the best actor found by periodic evaluations."""
+
+    def __init__(self):
+        """Start without any evaluated actor."""
+        self.score = None
+        self.iteration = None
+        self.evaluation = None
+        self.actor_state = None
+        self.critics_state = None
+
+    def consider(self, actor, critics, iteration, evaluation):
+        """Store the networks when the evaluation beats the current best.
+
+        Args:
+            actor: Actor that was evaluated.
+            critics: Critics trained together with the actor.
+            iteration: PPO iteration of the evaluation (0 before PPO).
+            evaluation: Dictionary returned by ``evaluate_actor``.
+
+        Returns:
+            True when the actor became the new best.
+        """
+        if self.score is not None and evaluation["score"] >= self.score:
+            return False
+        self.score = evaluation["score"]
+        self.iteration = iteration
+        self.evaluation = evaluation
+        self.actor_state = copy.deepcopy(actor.state_dict())
+        self.critics_state = copy.deepcopy(critics.state_dict())
+        return True
+
+
+def model_path_for(num_phases, suffix=""):
+    """Return a timestamped path inside ``models`` and its timestamp.
+
+    Args:
+        num_phases: Number of phases, used in the file name.
+        suffix: Optional text appended to the file name.
+
+    Returns:
+        Tuple ``(path, timestamp)``.
+    """
+    models_directory = PROJECT_DIRECTORY / "models"
+    models_directory.mkdir(parents=True, exist_ok=True)
+    timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+    phase_label = {
+        1: "monofasico",
+        3: "trifasico",
+    }.get(num_phases, f"{num_phases}fases")
+    file_name = f"ppo_eal_mmc_{phase_label}_{timestamp}{suffix}.pt"
+    return models_directory / file_name, timestamp
+
+
+def model_metadata(env, actor):
+    """Return the configuration saved next to the network weights.
+
+    Args:
+        env: Environment used in training.
+        actor: Trained actor, used to record whether it normalizes inputs.
+
+    Returns:
+        Dictionary with the plant, reference, and observation settings.
+    """
+    return {
+        "seed": SEED,
+        "reference_amplitude": REFERENCE_AMPLITUDE,
+        "reference_frequency": REFERENCE_FREQUENCY,
+        "reference_phase_degrees": REFERENCE_PHASE_DEGREES,
+        "reference_amplitude_range": REFERENCE_AMPLITUDE_RANGE,
+        "reference_frequency_range": REFERENCE_FREQUENCY_RANGE,
+        "reference_phase_range": REFERENCE_PHASE_RANGE,
+        "num_phases": env.num_phases,
+        "num_submodules_per_arm": NUM_SUBMODULES_PER_ARM,
+        "dc_link_voltage": DC_LINK_VOLTAGE,
+        "capacitance": CAPACITANCE,
+        "arm_resistance": ARM_RESISTANCE,
+        "arm_inductance": ARM_INDUCTANCE,
+        "filter_resistance": FILTER_RESISTANCE,
+        "filter_inductance": FILTER_INDUCTANCE,
+        "current_base": CURRENT_BASE,
+        "voltage_base": VOLTAGE_BASE,
+        "simulation_time_step": SIMULATION_TIME_STEP,
+        "control_substeps": CONTROL_SUBSTEPS,
+        "include_current_reference_in_observation": (
+            env.include_current_reference_in_observation
+        ),
+        **observation_metadata(env, actor),
+        "voltage_ripple_limit": VOLTAGE_RIPPLE_LIMIT,
+        "circulating_current_limit_pu": CIRCULATING_CURRENT_LIMIT_PU,
+        "observation_dim": env.observation_space.shape[0],
+        "num_submodules": env.action_space.nvec.size,
+    }
+
+
+def save_trained_network(trainer, completed_iterations, suffix="", extra=None):
     """Save the trained actor, critics, and training configuration.
 
     Args:
         trainer: PPO-EAL trainer containing the trained networks.
         completed_iterations: Number of PPO training iterations completed.
+        suffix: Optional text appended to the file name.
+        extra: Optional dictionary merged into the saved checkpoint.
 
     Returns:
         Path to the phase-tagged timestamped model file.
     """
-    models_directory = PROJECT_DIRECTORY / "models"
-    models_directory.mkdir(parents=True, exist_ok=True)
-    timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-    num_phases = trainer.env.num_phases
-    phase_label = {
-        1: "monofasico",
-        3: "trifasico",
-    }.get(num_phases, f"{num_phases}fases")
-    model_path = models_directory / (
-        f"ppo_eal_mmc_{phase_label}_{timestamp}.pt"
-    )
+    model_path, timestamp = model_path_for(trainer.env.num_phases, suffix)
+    checkpoint = {
+        "timestamp": timestamp,
+        "episode": completed_iterations,
+        "actor": trainer.actor.state_dict(),
+        "critics": trainer.critics.state_dict(),
+        "ppo_hyperparameters": trainer.hyperparameters,
+        "actor_optimizer": trainer.actor_optimizer.state_dict(),
+        "critic_optimizers": [
+            optimizer.state_dict()
+            for optimizer in trainer.critic_optimizers
+        ],
+        "lambdas": trainer.lagrange_manager.lambdas,
+        "previous_costs": trainer.lagrange_manager.prev_j_costs,
+        "enabled_costs": trainer.enabled_costs,
+        **model_metadata(trainer.env, trainer.actor),
+    }
+    if extra:
+        checkpoint.update(extra)
+    torch.save(checkpoint, model_path)
+    return model_path
 
+
+def save_imitation_network(env, actor, critics, history):
+    """Save the imitated actor so it can be reused or validated on its own.
+
+    Args:
+        env: Training environment.
+        actor: Imitated actor.
+        critics: Critics with the observation normalization installed.
+        history: Metric dictionaries returned by the imitation stage.
+
+    Returns:
+        Path to the saved model file.
+    """
+    model_path, timestamp = model_path_for(env.num_phases, "_imitacao")
     torch.save(
         {
             "timestamp": timestamp,
-            "episode": completed_iterations,
-            "seed": SEED,
-            "actor": trainer.actor.state_dict(),
-            "critics": trainer.critics.state_dict(),
-            "ppo_hyperparameters": trainer.hyperparameters,
-            "actor_optimizer": trainer.actor_optimizer.state_dict(),
-            "critic_optimizers": [
-                optimizer.state_dict()
-                for optimizer in trainer.critic_optimizers
-            ],
-            "lambdas": trainer.lagrange_manager.lambdas,
-            "previous_costs": trainer.lagrange_manager.prev_j_costs,
-            "reference_amplitude": REFERENCE_AMPLITUDE,
-            "reference_frequency": REFERENCE_FREQUENCY,
-            "reference_phase_degrees": REFERENCE_PHASE_DEGREES,
-            "reference_amplitude_range": REFERENCE_AMPLITUDE_RANGE,
-            "reference_frequency_range": REFERENCE_FREQUENCY_RANGE,
-            "reference_phase_range": REFERENCE_PHASE_RANGE,
-            "num_phases": trainer.env.num_phases,
-            "num_submodules_per_arm": NUM_SUBMODULES_PER_ARM,
-            "dc_link_voltage": DC_LINK_VOLTAGE,
-            "capacitance": CAPACITANCE,
-            "arm_resistance": ARM_RESISTANCE,
-            "arm_inductance": ARM_INDUCTANCE,
-            "filter_resistance": FILTER_RESISTANCE,
-            "filter_inductance": FILTER_INDUCTANCE,
-            "current_base": CURRENT_BASE,
-            "voltage_base": VOLTAGE_BASE,
-            "include_current_reference_in_observation": (
-                trainer.env.include_current_reference_in_observation
-            ),
-            "enabled_costs": trainer.enabled_costs,
-            "voltage_ripple_limit": VOLTAGE_RIPPLE_LIMIT,
-            "circulating_current_limit_pu": CIRCULATING_CURRENT_LIMIT_PU,
-            "observation_dim": trainer.env.observation_space.shape[0],
-            "num_submodules": trainer.env.action_space.nvec.size,
+            "episode": 0,
+            "actor": actor.state_dict(),
+            "critics": critics.state_dict(),
+            "ppo_hyperparameters": PPO_HYPERPARAMETERS,
+            "imitation_settings": IMITATION_SETTINGS,
+            "expert_controller_gains": EXPERT_CONTROLLER_GAINS,
+            "imitation_history": history,
+            "enabled_costs": enabled_costs(),
+            **model_metadata(env, actor),
         },
         model_path,
     )
     return model_path
 
 
-def create_validation_env(checkpoint):
+def create_validation_env(checkpoint, duration=VALIDATION_DURATION):
     """Create the validation environment from saved model configuration.
+
+    Checkpoints saved before the extended observation existed do not record
+    the new flags; they are rebuilt with the original observation layout.
 
     Args:
         checkpoint: Loaded model checkpoint dictionary.
+        duration: Simulated time of the validation episode in seconds.
 
     Returns:
         MMC environment configured for the validation episode.
     """
     return create_mmc_env(
-        episode_duration=VALIDATION_DURATION,
+        episode_duration=duration,
         num_phases=checkpoint.get("num_phases", NUM_PHASES),
         num_submodules_per_arm=checkpoint.get(
             "num_submodules_per_arm", NUM_SUBMODULES_PER_ARM
@@ -378,14 +944,59 @@ def create_validation_env(checkpoint):
         circulating_current_limit_pu=checkpoint.get(
             "circulating_current_limit_pu", CIRCULATING_CURRENT_LIMIT_PU
         ),
+        include_reference_quadrature_in_observation=checkpoint.get(
+            "include_reference_quadrature_in_observation", False
+        ),
+        include_arm_currents_in_observation=checkpoint.get(
+            "include_arm_currents_in_observation", False
+        ),
+        include_capacitor_voltage_ranks_in_observation=checkpoint.get(
+            "include_capacitor_voltage_ranks_in_observation", False
+        ),
+        capacitor_voltage_deviation_scale=checkpoint.get(
+            "capacitor_voltage_deviation_scale", None
+        ),
     )
 
 
-def validate_saved_actor(model_path):
-    """Reload a trained actor and run one 0.1-second inference-only simulation.
+def load_actor_from_checkpoint(checkpoint, env):
+    """Rebuild the actor saved in a checkpoint for a given environment.
 
     Args:
-        model_path: Timestamped model file to validate.
+        checkpoint: Loaded model checkpoint dictionary.
+        env: Environment with the checkpoint's observation layout.
+
+    Returns:
+        Actor in evaluation mode with the saved weights.
+    """
+    hyperparameters = checkpoint.get("ppo_hyperparameters", PPO_HYPERPARAMETERS)
+    actor = build_actor(
+        env.observation_space.shape[0],
+        env.action_space.nvec.size,
+        hyperparameters,
+        normalize=checkpoint.get("normalize_observations", False),
+    )
+    actor.load_state_dict(checkpoint["actor"])
+    actor.eval()
+    return actor
+
+
+def validate_saved_actor(
+    model_path,
+    amplitude=REFERENCE_AMPLITUDE,
+    phase_degrees=REFERENCE_PHASE_DEGREES,
+    deterministic=True,
+    duration=VALIDATION_DURATION,
+):
+    """Reload a trained actor and run one inference-only simulation.
+
+    Args:
+        model_path: Model file to validate.
+        amplitude: Peak reference current in amperes.
+        phase_degrees: Reference phase in degrees.
+        deterministic: Use the most probable action (as in the PSIM C Block)
+            instead of sampling the policy.
+        duration: Simulated time in seconds.
 
     Returns:
         Dictionary containing summary validation metrics.
@@ -394,45 +1005,38 @@ def validate_saved_actor(model_path):
     seed = checkpoint.get("seed", SEED)
     set_random_seed(seed)
     num_phases = checkpoint.get("num_phases", NUM_PHASES)
-    validation_env = create_validation_env(checkpoint)
-    reference = partial(balanced_phase_reference, num_phases=num_phases)
+    validation_env = create_validation_env(checkpoint, duration=duration)
+    reference = SinusoidalReference(
+        amplitude, REFERENCE_FREQUENCY, phase_degrees, num_phases=num_phases
+    )
+    actor = load_actor_from_checkpoint(checkpoint, validation_env)
 
-    hyperparameters = checkpoint.get(
-        "ppo_hyperparameters", PPO_HYPERPARAMETERS
-    )
-    actor = FlexibleActor(
-        validation_env.action_space.nvec.size,
-        MLPActorBackbone(
-            validation_env.observation_space.shape[0],
-            hidden_dims=[hyperparameters["actor_width"]]
-            * hyperparameters["actor_depth"],
-            activation_fn=hyperparameters["actor_activation"],
-        ),
-    )
-    actor.load_state_dict(checkpoint["actor"])
-    actor.eval()
-
-    observation, _ = validation_env.reset(
-        seed=seed,
-        options={"current_reference": reference(0.0)}
-    )
+    options = {"current_reference": reference(0.0)}
+    if validation_env.include_reference_quadrature_in_observation:
+        options["current_reference_quadrature"] = reference.quadrature(0.0)
+    observation, _ = validation_env.reset(seed=seed, options=options)
     rewards = []
     voltage_costs = []
     circulating_costs = []
     reference_values = []
     load_current_values = []
+    capacitor_voltages = []
+    circulating_currents = []
 
     with torch.no_grad():
         while True:
-            state = torch.as_tensor(
-                observation, dtype=torch.float32, device="cpu"
-            )
-            action, _, _ = actor.get_action_and_value(state, action=None)
-            action_array = action.detach().cpu().numpy()
+            if deterministic:
+                action_array = greedy_action(actor, observation)
+            else:
+                action, _, _ = actor.get_action_and_value(
+                    torch.as_tensor(observation, dtype=torch.float32)
+                )
+                action_array = action.detach().cpu().numpy()
 
             simulation_time = validation_env._simulation_time
             validation_env.set_current_reference(
-                reference(simulation_time)
+                reference(simulation_time),
+                quadrature=reference.quadrature(simulation_time),
             )
             observation, reward, terminated, truncated, info = validation_env.step(
                 action_array
@@ -445,6 +1049,10 @@ def validate_saved_actor(model_path):
             )
             reference_values.append(info["current_reference"])
             load_current_values.append(info["phase_outputs"][:, 2])
+            capacitor_voltages.append(
+                validation_env.get_measurements()["capacitor_voltages"]
+            )
+            circulating_currents.append(info["phase_outputs"][:, 1])
 
             if terminated or truncated:
                 break
@@ -452,6 +1060,10 @@ def validate_saved_actor(model_path):
     reference_values = np.asarray(reference_values)
     load_current_values = np.asarray(load_current_values)
     tracking_error = reference_values - load_current_values
+    capacitor_voltages = np.asarray(capacitor_voltages)
+    circulating_currents = np.asarray(circulating_currents)
+    steady = slice(len(rewards) // 3, len(rewards))
+    nominal_voltage = validation_env.voltage_base
 
     summary = {
         "steps": len(rewards),
@@ -460,10 +1072,60 @@ def validate_saved_actor(model_path):
         "rms_tracking_error": float(
             np.sqrt(np.mean(tracking_error ** 2))
         ),
+        "steady_rms_tracking_error": float(
+            np.sqrt(np.mean(tracking_error[steady] ** 2))
+        ),
         "mean_voltage_ripple_cost": float(np.mean(voltage_costs)),
         "mean_circulating_cost": float(np.mean(circulating_costs)),
+        "max_voltage_deviation": float(
+            np.max(np.abs(capacitor_voltages - nominal_voltage)) / nominal_voltage
+        ),
+        "steady_min_capacitor_voltage": float(np.min(capacitor_voltages[steady])),
+        "steady_max_capacitor_voltage": float(np.max(capacitor_voltages[steady])),
+        "steady_mean_capacitor_voltage": float(np.mean(capacitor_voltages[steady])),
+        "steady_mean_circulating_current": float(
+            np.mean(circulating_currents[steady])
+        ),
     }
     return summary
+
+
+def print_validation_summary(summary, title):
+    """Print the validation metrics in Portuguese.
+
+    Args:
+        summary: Dictionary returned by ``validate_saved_actor``.
+        title: Heading printed before the metrics.
+    """
+    print(title)
+    print(f"  Passos de controle: {summary['steps']}")
+    print(f"  Tempo simulado: {summary['duration']:.6f} s")
+    print(f"  Recompensa média: {summary['mean_reward']:.6f}")
+    print(
+        "  RMS do erro de rastreamento: "
+        f"{summary['rms_tracking_error']:.6f} A "
+        f"(regime: {summary['steady_rms_tracking_error']:.6f} A)"
+    )
+    print(
+        "  Tensões dos capacitores em regime: "
+        f"{summary['steady_min_capacitor_voltage']:.1f} a "
+        f"{summary['steady_max_capacitor_voltage']:.1f} V, média "
+        f"{summary['steady_mean_capacitor_voltage']:.1f} V "
+        f"(desvio máximo {100 * summary['max_voltage_deviation']:.2f} %)"
+    )
+    print(
+        "  Componente CC da corrente circulante: "
+        f"{summary['steady_mean_circulating_current']:.2f} A"
+    )
+    print(
+        "  Custo médio de ripple: "
+        f"{summary['mean_voltage_ripple_cost']:.6f}"
+    )
+    print(
+        "  Custo médio da corrente circulante: "
+        f"{summary['mean_circulating_cost']:.6f}",
+        flush=True,
+    )
 
 
 def load_pretrained_networks(actor, critics, model_path, env):
@@ -540,30 +1202,61 @@ def load_pre_trained_lambdas(trainer, checkpoint):
     )
 
 
+def run_imitation_stage(training_env, actor, critics):
+    """Pretrain the actor by imitating the classical controller.
+
+    Args:
+        training_env: Training environment (randomized initial states).
+        actor: Actor trained in place.
+        critics: Critics that receive the same observation normalization.
+
+    Returns:
+        Path of the saved imitated model.
+    """
+    expert = create_expert_controller(training_env)
+    reference = RandomizedPhaseReference(
+        num_phases=NUM_PHASES,
+        amplitude_range=REFERENCE_AMPLITUDE_RANGE,
+        frequency_range=REFERENCE_FREQUENCY_RANGE,
+        phase_range=REFERENCE_PHASE_RANGE,
+        random_generator=np.random.default_rng(SEED + 1),
+    )
+    history, statistics = run_imitation_pretraining(
+        training_env,
+        expert,
+        reference,
+        actor,
+        IMITATION_SETTINGS,
+        random_generator=np.random.default_rng(SEED + 2),
+    )
+    set_observation_statistics(
+        [critics],
+        statistics["mean"],
+        statistics["std"],
+        min_std=IMITATION_SETTINGS["normalizer_min_std"],
+    )
+    model_path = save_imitation_network(training_env, actor, critics, history)
+    print(f"Ator imitado salvo em: {model_path}", flush=True)
+    return model_path
+
+
 def main():
-    """Train the PPO-EAL agent, save it, and validate it from disk."""
+    """Pretrain by imitation, fine-tune with PPO-EAL, save, and validate."""
+    start_time = monotonic()
+    torch.set_num_threads(TORCH_NUM_THREADS)
     set_random_seed(SEED)
     training_env = create_training_env()
     training_env.reset(seed=SEED)
-    actor = None
-    critics = None
+    observation_dim = training_env.observation_space.shape[0]
+    num_submodules = training_env.action_space.nvec.size
+    actor = build_actor(
+        observation_dim, num_submodules, PPO_HYPERPARAMETERS, NORMALIZE_OBSERVATIONS
+    )
+    critics = build_critics(
+        observation_dim, PPO_HYPERPARAMETERS, NORMALIZE_OBSERVATIONS
+    )
     pretrained_checkpoint = None
     if PRETRAINED_MODEL_PATH is not None:
-        actor = FlexibleActor(
-            training_env.action_space.nvec.size,
-            MLPActorBackbone(
-                training_env.observation_space.shape[0],
-                hidden_dims=[PPO_HYPERPARAMETERS["actor_width"]]
-                * PPO_HYPERPARAMETERS["actor_depth"],
-                activation_fn=PPO_HYPERPARAMETERS["actor_activation"],
-            ),
-        )
-        critics = UnifiedCritics(
-            training_env.observation_space.shape[0],
-            hidden_dims=[PPO_HYPERPARAMETERS["critic_width"]]
-            * PPO_HYPERPARAMETERS["critic_depth"],
-            activation_fn=PPO_HYPERPARAMETERS["critic_activation"],
-        )
         pretrained_checkpoint = load_pretrained_networks(
             actor, critics, PRETRAINED_MODEL_PATH, training_env
         )
@@ -572,6 +1265,29 @@ def main():
             "(otimizadores e multiplicadores de Lagrange serão reiniciados)",
             flush=True,
         )
+    elif RUN_IMITATION_PRETRAINING:
+        run_imitation_stage(training_env, actor, critics)
+
+    comparison_env = create_mmc_env(episode_duration=EVALUATION_DURATION)
+    expert = create_expert_controller(comparison_env)
+    expert_evaluation = evaluate_expert(expert)
+    recovery_baseline = (
+        expert_evaluation["recovery_cost_1"],
+        expert_evaluation["recovery_cost_2"],
+    )
+    print(
+        "Controlador clássico nos casos de avaliação (referência de comparação): "
+        f"{format_evaluation(expert_evaluation, include_verdict=False)}",
+        flush=True,
+    )
+    tracker = BestActorTracker()
+    initial_evaluation = evaluate_actor(actor, recovery_baseline=recovery_baseline)
+    tracker.consider(actor, critics, 0, initial_evaluation)
+    print(
+        f"Avaliação antes do PPO-EAL: {format_evaluation(initial_evaluation)}",
+        flush=True,
+    )
+
     reference = RandomizedPhaseReference(
         num_phases=NUM_PHASES,
         amplitude_range=REFERENCE_AMPLITUDE_RANGE,
@@ -599,6 +1315,44 @@ def main():
             f"{trainer.lagrange_manager.lambdas.tolist()}",
             flush=True,
         )
+
+    def evaluate_during_training(iteration, metrics, active_trainer):
+        """Evaluate the greedy actor periodically and keep the best one.
+
+        Args:
+            iteration: Number of completed PPO iterations.
+            metrics: Metrics of the iteration (not used here).
+            active_trainer: Trainer whose actor and critics are evaluated.
+        """
+        if iteration % EVALUATION_INTERVAL != 0:
+            return
+        evaluation = evaluate_actor(
+            active_trainer.actor, recovery_baseline=recovery_baseline
+        )
+        improved = tracker.consider(
+            active_trainer.actor, active_trainer.critics, iteration, evaluation
+        )
+        print(
+            f"Avaliação na iteração {iteration}: {format_evaluation(evaluation)}"
+            + (" | novo melhor modelo" if improved else ""),
+            flush=True,
+        )
+
+    ppo_time_budget = None
+    if TRAINING_TIME_BUDGET_HOURS is not None:
+        ppo_time_budget = max(
+            0.0,
+            TRAINING_TIME_BUDGET_HOURS * 3600.0
+            - (monotonic() - start_time)
+            - FINAL_STAGE_RESERVE_SECONDS,
+        )
+        print(
+            "Tempo disponível para o ajuste fino PPO-EAL: "
+            f"{format_duration(ppo_time_budget)} (duração total prevista: "
+            f"{TRAINING_TIME_BUDGET_HOURS:g} h; limite de {TRAINING_EPISODES} "
+            "iterações)",
+            flush=True,
+        )
     history = trainer.train(
         episodes=TRAINING_EPISODES,
         checkpoint_dir=PROJECT_DIRECTORY / "checkpoints",
@@ -606,29 +1360,44 @@ def main():
         log_interval=LOG_INTERVAL,
         rollout_log_interval=ROLLOUT_LOG_INTERVAL,
         minibatch_log_interval=MINIBATCH_LOG_INTERVAL,
+        iteration_callback=evaluate_during_training,
+        time_budget_seconds=ppo_time_budget,
     )
 
+    last_path = save_trained_network(
+        trainer, completed_iterations=len(history), suffix="_ultima_iteracao"
+    )
+    print(f"Rede da última iteração salva em: {last_path}")
+    trainer.actor.load_state_dict(tracker.actor_state)
+    trainer.critics.load_state_dict(tracker.critics_state)
     model_path = save_trained_network(
-        trainer, completed_iterations=len(history)
+        trainer,
+        completed_iterations=len(history),
+        extra={
+            "best_iteration": tracker.iteration,
+            "best_evaluation": tracker.evaluation,
+        },
     )
-    print(f"Rede treinada salva em: {model_path}")
+    print(
+        f"Melhor rede (iteração {tracker.iteration}) salva em: {model_path}",
+        flush=True,
+    )
 
-    summary = validate_saved_actor(model_path)
-    print("Validação de 0.1 s concluída (agente em modo inferência):")
-    print(f"  Passos de controle: {summary['steps']}")
-    print(f"  Tempo simulado: {summary['duration']:.6f} s")
-    print(f"  Recompensa média: {summary['mean_reward']:.6f}")
+    for amplitude, phase_degrees in (
+        (REFERENCE_AMPLITUDE, REFERENCE_PHASE_DEGREES),
+        EVALUATION_REFERENCES[0],
+    ):
+        summary = validate_saved_actor(
+            model_path, amplitude=amplitude, phase_degrees=phase_degrees
+        )
+        print_validation_summary(
+            summary,
+            f"Validação de {VALIDATION_DURATION:.1f} s com {amplitude:.0f} A e "
+            f"{phase_degrees:.0f} graus (agente em modo inferência):",
+        )
     print(
-        "  RMS do erro de rastreamento: "
-        f"{summary['rms_tracking_error']:.6f} A"
-    )
-    print(
-        "  Custo médio de ripple: "
-        f"{summary['mean_voltage_ripple_cost']:.6f}"
-    )
-    print(
-        "  Custo médio da corrente circulante: "
-        f"{summary['mean_circulating_cost']:.6f}"
+        f"Tempo total de execução: {format_duration(monotonic() - start_time)}",
+        flush=True,
     )
 
 

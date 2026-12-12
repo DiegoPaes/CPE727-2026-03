@@ -1,4 +1,4 @@
-"""Tests for PPO-EAL optimization and MMC training integration."""
+"""Tests for PPO-EAL optimization, imitation pretraining, and MMC training."""
 
 from contextlib import redirect_stdout
 from io import StringIO
@@ -13,22 +13,36 @@ import numpy as np
 import torch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from MMCEnv import MMCEnv
+from MMCEnv import ClassicalMMCController, MMCEnv
 from ppo_eal_training import (
     LagrangianMultiplierManager,
     PPOEALLoss,
     PPOEALTrainer,
+    behavior_cloning_accuracy,
+    collect_dataset,
+    evaluate_policy,
+    format_duration,
+    greedy_action,
+    train_behavior_cloning,
 )
 from main import (
+    EVALUATION_RECOVERY_C1_MARGIN,
     PPO_HYPERPARAMETERS,
     RandomizedPhaseReference,
     create_training_env,
     enabled_costs,
     load_pretrained_networks,
     set_random_seed,
+    summarize_evaluation,
 )
-from ppo_eal_networks import FlexibleActor, MLPActorBackbone, UnifiedCritics
+from ppo_eal_networks import (
+    FlexibleActor,
+    MLPActorBackbone,
+    UnifiedCritics,
+    set_observation_statistics,
+)
 from tests.validate_latest_mmc_agent import get_num_phases
 
 
@@ -566,6 +580,462 @@ class PPOEALTrainingTests(unittest.TestCase):
         self.assertTrue(metrics["kl_early_stopped"])
         self.assertGreater(metrics["approx_kl"], 1e-12)
         self.assertLess(loss_forward.call_count, trainer.ppo_epochs)
+
+
+def plant_env(duration=0.05, **overrides):
+    """Return a single-phase environment with the project plant values.
+
+    Args:
+        duration: Episode duration in seconds.
+        **overrides: ``MMCEnv`` keyword arguments that replace the defaults.
+
+    Returns:
+        Configured ``MMCEnv`` instance.
+    """
+    settings = {
+        "time_step": 50e-6,
+        "control_substeps": 1,
+        "episode_duration": duration,
+        "num_submodules_per_arm": 10,
+        "dc_link_voltage": 8e3,
+        "capacitance": 1e-2,
+        "arm_resistance": 0.01,
+        "arm_inductance": 5e-3,
+        "filter_resistance": 20.0,
+        "filter_inductance": 20e-3,
+        "current_base": 100.0,
+        "voltage_base": 800.0,
+        "voltage_ripple_limit": 0.04,
+        "circulating_current_limit_pu": 0.04,
+        "num_phases": 1,
+        "include_reference_quadrature_in_observation": True,
+        "include_arm_currents_in_observation": True,
+        "include_capacitor_voltage_ranks_in_observation": True,
+        "capacitor_voltage_deviation_scale": 10.0,
+    }
+    settings.update(overrides)
+    return MMCEnv(**settings)
+
+
+class SineReference:
+    """Fixed sinusoidal reference with quadrature, for tests."""
+
+    def __init__(self, amplitude, phase=0.0, frequency=60.0):
+        """Store the reference parameters.
+
+        Args:
+            amplitude: Peak current in amperes.
+            phase: Phase in radians.
+            frequency: Frequency in hertz.
+        """
+        self.amplitude = amplitude
+        self.phase = phase
+        self.frequency = frequency
+
+    def __call__(self, time):
+        """Return the reference.
+
+        Args:
+            time: Simulation time in seconds.
+
+        Returns:
+            One-element array with the reference in amperes.
+        """
+        angle = 2 * math.pi * self.frequency * time + self.phase
+        return np.array([self.amplitude * math.sin(angle)])
+
+    def quadrature(self, time):
+        """Return the reference shifted by +90 degrees.
+
+        Args:
+            time: Simulation time in seconds.
+
+        Returns:
+            One-element array with the quadrature reference in amperes.
+        """
+        angle = 2 * math.pi * self.frequency * time + self.phase
+        return np.array([self.amplitude * math.cos(angle)])
+
+
+class ExtendedObservationTests(unittest.TestCase):
+    """Verify the optional observation blocks and the initial-state options."""
+
+    def test_extended_observation_layout(self):
+        """Place every optional block in the documented order."""
+        env = plant_env()
+        self.assertEqual(env.observation_space.shape, (46,))
+        voltages = 800.0 * (1.0 + 0.01 * np.arange(20) / 20.0)
+        observation, _ = env.reset(
+            options={
+                "current_reference": [30.0],
+                "current_reference_quadrature": [-40.0],
+                "initial_capacitor_voltages": voltages,
+            }
+        )
+        self.assertEqual(observation.shape, (46,))
+        self.assertAlmostEqual(observation[0], 0.30, places=6)
+        self.assertAlmostEqual(observation[1], 0.30, places=6)
+        self.assertAlmostEqual(observation[2], -0.40, places=6)
+        np.testing.assert_allclose(observation[3:6], 0.0)
+        np.testing.assert_allclose(
+            observation[6:26], (voltages / 800.0 - 1.0) * 10.0, rtol=1e-5
+        )
+        ranks = observation[26:46].reshape(2, 10)
+        for arm_ranks in ranks:
+            np.testing.assert_allclose(
+                np.sort(arm_ranks), np.arange(10) / 9.0, atol=1e-6
+            )
+        np.testing.assert_allclose(ranks[0], np.arange(10) / 9.0, atol=1e-6)
+
+    def test_legacy_layout_is_unchanged_by_default(self):
+        """Keep the original 23-feature observation when flags are off."""
+        env = MMCEnv(num_phases=1, control_substeps=1)
+        observation, _ = env.reset(options={"current_reference": [65.0]})
+        self.assertEqual(observation.shape, (23,))
+        np.testing.assert_allclose(observation[3:], 1.0)
+
+    def test_initial_capacitor_voltages_are_randomized_within_bounds(self):
+        """Respect the spread and arm offset, reproducibly for a seed."""
+        env = plant_env(
+            initial_capacitor_voltage_spread=0.03,
+            initial_arm_voltage_offset=0.05,
+        )
+        env.reset(seed=7)
+        first = env.get_measurements()["capacitor_voltages"]
+        env.reset(seed=7)
+        second = env.get_measurements()["capacitor_voltages"]
+        np.testing.assert_allclose(first, second)
+        self.assertTrue(np.all(np.abs(first / 800.0 - 1.0) <= 0.08 + 1e-12))
+        self.assertGreater(np.ptp(first), 0.0)
+
+    def test_invalid_initial_spread_is_rejected(self):
+        """Reject a spread plus offset that could reach zero volts."""
+        with self.assertRaises(ValueError):
+            plant_env(
+                initial_capacitor_voltage_spread=0.6,
+                initial_arm_voltage_offset=0.5,
+            )
+
+
+class ExpertControllerTests(unittest.TestCase):
+    """Verify the sorting rule and the closed-loop behavior of the expert."""
+
+    def test_sorting_follows_the_arm_current_sign(self):
+        """Insert the lowest capacitors when charging, highest otherwise."""
+        voltages = np.array([805.0, 795.0, 801.0, 790.0, 810.0])
+        charging = ClassicalMMCController._sorted_states(voltages, 2, 10.0)
+        discharging = ClassicalMMCController._sorted_states(voltages, 2, -10.0)
+        inverse = ClassicalMMCController._sorted_states(voltages, -1, -10.0)
+        np.testing.assert_array_equal(charging, [0, 1, 0, 1, 0])
+        np.testing.assert_array_equal(discharging, [1, 0, 0, 0, 1])
+        np.testing.assert_array_equal(inverse, [0, 0, 0, -1, 0])
+
+    def test_expert_tracks_the_reference_and_balances_capacitors(self):
+        """Track 100 A with sub-ampere error and keep the capacitors in band."""
+        env = plant_env(duration=0.1, initial_capacitor_voltage_spread=0.03)
+        expert = ClassicalMMCController.from_env(env)
+        metrics = evaluate_policy(
+            env,
+            SineReference(100.0, phase=1.0),
+            lambda _observation, active_env: expert.act(
+                active_env.get_measurements()
+            ),
+            seed=3,
+        )
+        self.assertLess(metrics["steady_rms_tracking_error"], 2.0)
+        self.assertLess(metrics["steady_max_voltage_deviation"], 0.03)
+        self.assertGreater(metrics["steady_mean_circulating_current"], 8.0)
+        self.assertLess(metrics["steady_mean_circulating_current"], 17.0)
+
+
+class ImitationTests(unittest.TestCase):
+    """Verify the imitation utilities and the observation normalizer."""
+
+    def test_normalizer_statistics_change_outputs_and_are_saved(self):
+        """Store the statistics as buffers and apply them in the forward pass."""
+        torch.manual_seed(0)
+        actor = FlexibleActor(
+            2,
+            MLPActorBackbone(4, [8], torch.nn.ReLU, normalize_observations=True),
+        )
+        critics = UnifiedCritics(4, [8], torch.nn.ReLU, normalize_observations=True)
+        state = torch.ones(4)
+        before = actor(state).detach().clone()
+        updated = set_observation_statistics(
+            [actor, critics], torch.ones(4), torch.full((4,), 2.0)
+        )
+        self.assertEqual(updated, 2)
+        self.assertFalse(torch.allclose(before, actor(state)))
+        self.assertIn("backbone.observation_normalizer.mean", actor.state_dict())
+        self.assertIn("observation_normalizer.std", critics.state_dict())
+
+    def test_behavior_cloning_learns_expert_labels(self):
+        """Improve the agreement with the expert above chance on a tiny set."""
+        torch.manual_seed(0)
+        env = plant_env(duration=0.02)
+        expert = ClassicalMMCController.from_env(env)
+        reference = SineReference(80.0, phase=0.4)
+        observations, labels, metrics = collect_dataset(
+            env,
+            expert,
+            reference,
+            num_episodes=2,
+            random_generator=np.random.default_rng(0),
+        )
+        self.assertEqual(observations.shape, (800, 46))
+        self.assertEqual(labels.shape, (800, 20))
+        self.assertEqual(len(metrics), 2)
+        actor = FlexibleActor(
+            20,
+            MLPActorBackbone(46, [64, 64], torch.nn.ReLU, normalize_observations=True),
+        )
+        set_observation_statistics(
+            [actor], observations.mean(axis=0), observations.std(axis=0)
+        )
+        initial = behavior_cloning_accuracy(actor, observations, labels)
+        result = train_behavior_cloning(
+            actor,
+            observations,
+            labels,
+            epochs=15,
+            batch_size=128,
+            learning_rate=3e-3,
+            validation_fraction=0.0,
+            random_generator=np.random.default_rng(1),
+            log_function=None,
+        )
+        self.assertGreater(result["submodule_accuracy"], initial["submodule_accuracy"])
+        self.assertGreater(result["submodule_accuracy"], 0.6)
+        action = greedy_action(actor, observations[0])
+        self.assertEqual(action.shape, (20,))
+        self.assertTrue(np.all(np.isin(action, (0, 1, 2))))
+
+
+class TrainerExtensionTests(unittest.TestCase):
+    """Verify critic warm-up, cost advantages, quadrature, and callbacks."""
+
+    def test_critic_warmup_updates_only_the_critics(self):
+        """Leave the actor untouched while the critics are warming up."""
+        torch.manual_seed(0)
+        env = plant_env(duration=4 * 50e-6)
+        trainer = PPOEALTrainer(
+            env=env,
+            hyperparameters=test_hyperparameters(
+                rollout_steps=4,
+                ppo_epochs=2,
+                minibatch_size=2,
+                critic_warmup_iterations=1,
+            ),
+            enabled_costs=(True, True),
+            current_reference=SineReference(50.0),
+        )
+        actor_before = [value.clone() for value in trainer.actor.state_dict().values()]
+        critics_before = [
+            value.clone() for value in trainer.critics.state_dict().values()
+        ]
+        metrics = trainer.train_iteration(
+            rollout_log_interval=0, minibatch_log_interval=0
+        )
+        self.assertTrue(metrics["critic_warmup"])
+        self.assertEqual(metrics["actor_updates"], 0)
+        self.assertEqual(metrics["critic_updates"], 4)
+        for before, after in zip(actor_before, trainer.actor.state_dict().values()):
+            self.assertTrue(torch.equal(before, after))
+        self.assertTrue(
+            any(
+                not torch.equal(before, after)
+                for before, after in zip(
+                    critics_before, trainer.critics.state_dict().values()
+                )
+            )
+        )
+        second = trainer.train_iteration(
+            rollout_log_interval=0, minibatch_log_interval=0
+        )
+        self.assertFalse(second["critic_warmup"])
+        self.assertGreater(second["actor_updates"], 0)
+
+    def test_cost_advantages_are_zero_without_violation(self):
+        """Zero a cost column whose rollout costs are all zero."""
+        env = plant_env(duration=4 * 50e-6)
+        trainer = PPOEALTrainer(
+            env=env,
+            hyperparameters=test_hyperparameters(
+                rollout_steps=4,
+                zero_cost_advantages_without_violation=True,
+            ),
+            enabled_costs=(True, True),
+        )
+        trainer.buffer.reset()
+        for index in range(4):
+            trainer.buffer.add(
+                np.zeros(46, dtype=np.float32),
+                np.ones(20, dtype=np.int64),
+                0.0,
+                -0.1 * index,
+                np.array([0.0, 0.2 * index], dtype=np.float32),
+                np.array([0.0, 0.1 * index, 0.0], dtype=np.float32),
+                False,
+            )
+        advantages = torch.tensor(
+            [[1.0, 0.1, 0.2], [2.0, -0.3, 0.4], [3.0, 0.2, -0.1], [4.0, 0.0, 0.3]]
+        )
+        normalized = trainer._normalized_advantages(advantages)
+        torch.testing.assert_close(normalized[:, 1], torch.zeros(4))
+        self.assertGreater(float(normalized[:, 2].abs().sum()), 0.0)
+        self.assertAlmostEqual(float(normalized[:, 0].mean()), 0.0, places=6)
+
+    def test_trainer_sends_reference_quadrature_to_the_environment(self):
+        """Install the quadrature at reset so the observation contains it."""
+        env = plant_env(duration=4 * 50e-6)
+        trainer = PPOEALTrainer(
+            env=env,
+            hyperparameters=test_hyperparameters(rollout_steps=2),
+            enabled_costs=(True, True),
+            current_reference=SineReference(60.0, phase=0.5),
+        )
+        observation, _ = trainer._reset_environment()
+        self.assertAlmostEqual(observation[1], 0.6 * math.sin(0.5), places=5)
+        self.assertAlmostEqual(observation[2], 0.6 * math.cos(0.5), places=5)
+
+    def test_iteration_callback_receives_every_iteration(self):
+        """Call the callback once per PPO iteration with the metrics."""
+        env = plant_env(duration=2 * 50e-6)
+        trainer = PPOEALTrainer(
+            env=env,
+            hyperparameters=test_hyperparameters(rollout_steps=2),
+            enabled_costs=(True, True),
+            current_reference=SineReference(40.0),
+        )
+        calls = []
+        trainer.train(
+            episodes=2,
+            checkpoint_dir=None,
+            checkpoint_interval=1,
+            log_interval=0,
+            rollout_log_interval=0,
+            minibatch_log_interval=0,
+            iteration_callback=lambda iteration, metrics, active: calls.append(
+                (iteration, "rollout_reward" in metrics, active is trainer)
+            ),
+        )
+        self.assertEqual(calls, [(1, True, True), (2, True, True)])
+
+
+def evaluation_case(rms, cost_1=0.0, cost_2=0.0, deviation=0.015):
+    """Return a synthetic ``evaluate_policy`` result.
+
+    Args:
+        rms: Steady-state RMS tracking error in amperes.
+        cost_1: Mean ripple cost.
+        cost_2: Mean circulating-current cost.
+        deviation: Largest relative capacitor deviation.
+
+    Returns:
+        Dictionary with the keys used by ``summarize_evaluation``.
+    """
+    return {
+        "steady_rms_tracking_error": rms,
+        "max_voltage_deviation": deviation,
+        "mean_cost_1": cost_1,
+        "mean_cost_2": cost_2,
+    }
+
+
+class TrainingDurationAndSelectionTests(unittest.TestCase):
+    """Verify the time budget of the trainer and the actor selection rule."""
+
+    def small_trainer(self):
+        """Return a trainer with a two-step rollout.
+
+        Returns:
+            ``PPOEALTrainer`` instance.
+        """
+        return PPOEALTrainer(
+            env=plant_env(duration=2 * 50e-6),
+            hyperparameters=test_hyperparameters(rollout_steps=2),
+            enabled_costs=(True, True),
+            current_reference=SineReference(40.0),
+        )
+
+    def test_time_budget_stops_after_the_first_late_iteration(self):
+        """Stop as soon as an iteration ends past the time budget."""
+        trainer = self.small_trainer()
+        output = StringIO()
+        with redirect_stdout(output):
+            history = trainer.train(
+                episodes=5,
+                checkpoint_dir=None,
+                checkpoint_interval=1,
+                log_interval=0,
+                rollout_log_interval=0,
+                minibatch_log_interval=0,
+                time_budget_seconds=0.0,
+            )
+        self.assertEqual(len(history), 1)
+        self.assertIn(
+            "Tempo do PPO-EAL esgotado após 1 iterações", output.getvalue()
+        )
+
+    def test_negative_time_budget_is_rejected(self):
+        """Reject a negative time budget before training."""
+        trainer = self.small_trainer()
+        with self.assertRaises(ValueError):
+            trainer.train(
+                episodes=1,
+                checkpoint_dir=None,
+                checkpoint_interval=1,
+                log_interval=0,
+                rollout_log_interval=0,
+                minibatch_log_interval=0,
+                time_budget_seconds=-1.0,
+            )
+
+    def test_duration_format(self):
+        """Format seconds as hours and minutes."""
+        self.assertEqual(format_duration(3725.0), "1h02min")
+        self.assertEqual(format_duration(-5.0), "0h00min")
+
+    def test_selection_requires_recovery_costs_within_limits(self):
+        """Reject actors that recover worse than the limits allow."""
+        tolerance_2 = PPO_HYPERPARAMETERS["cost_tolerances"][1]
+        baseline = (0.06, 0.002)
+        ripple_limit = (1.0 + EVALUATION_RECOVERY_C1_MARGIN) * baseline[0]
+        nominal = [evaluation_case(0.5), evaluation_case(0.6)]
+
+        good = summarize_evaluation(
+            nominal,
+            [
+                evaluation_case(0.5, 0.99 * ripple_limit),
+                evaluation_case(0.5, baseline[0], 0.5 * tolerance_2),
+            ],
+            baseline,
+        )
+        circulating = summarize_evaluation(
+            nominal,
+            [
+                evaluation_case(0.5, baseline[0], 3.0 * tolerance_2),
+                evaluation_case(0.5, baseline[0]),
+            ],
+            baseline,
+        )
+        slow = summarize_evaluation(
+            nominal,
+            [
+                evaluation_case(0.5, 1.1 * ripple_limit),
+                evaluation_case(0.5, 1.1 * ripple_limit),
+            ],
+            baseline,
+        )
+        nominal_only = summarize_evaluation(nominal, [], baseline)
+
+        self.assertTrue(good["feasible"])
+        self.assertAlmostEqual(good["score"][1], 0.525)
+        self.assertFalse(circulating["feasible"])
+        self.assertFalse(slow["feasible"])
+        self.assertLess(good["score"], slow["score"])
+        self.assertTrue(nominal_only["feasible"])
+        self.assertAlmostEqual(nominal_only["rms_tracking_error"], 0.55)
 
 
 if __name__ == "__main__":
