@@ -3,3 +3,6 @@
 *.pt
 /__pycache__
 *.png
+logs/*
+*.pdf
+*.csv
