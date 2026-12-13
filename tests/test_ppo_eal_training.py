@@ -245,6 +245,31 @@ class PPOEALTrainingTests(unittest.TestCase):
 
         self.assertEqual(time_reference.shape, (3,))
 
+    def test_actor_optimizer_uses_configured_weight_decay(self):
+        """Apply the configured weight decay to the PPO actor optimizer."""
+        environment = MMCEnv(control_substeps=1, episode_duration=1e-6)
+        trainer = PPOEALTrainer(
+            env=environment,
+            hyperparameters=test_hyperparameters(weight_decay=0.01),
+            enabled_costs=(True, True),
+        )
+
+        self.assertEqual(
+            trainer.actor_optimizer.param_groups[0]["weight_decay"],
+            0.01,
+        )
+
+    def test_trainer_rejects_negative_weight_decay(self):
+        """Reject negative weight decay values in PPO settings."""
+        environment = MMCEnv(control_substeps=1, episode_duration=1e-6)
+
+        with self.assertRaisesRegex(ValueError, "weight_decay"):
+            PPOEALTrainer(
+                env=environment,
+                hyperparameters=test_hyperparameters(weight_decay=-0.01),
+                enabled_costs=(True, True),
+            )
+
     def test_randomized_reference_samples_parameters_within_ranges(self):
         """Sample bounded reference parameters and generate the expected wave."""
         reference = RandomizedPhaseReference(
@@ -976,6 +1001,42 @@ class TrainingDurationAndSelectionTests(unittest.TestCase):
         self.assertIn(
             "Tempo do PPO-EAL esgotado após 1 iterações", output.getvalue()
         )
+
+    def test_early_stopping_checks_metrics_only_at_log_intervals(self):
+        """Stop on a logged iteration when reward and costs meet limits."""
+        trainer = self.small_trainer()
+        metrics = {
+            "rollout_reward": 0.0,
+            "mean_cost_1": 0.0,
+            "mean_cost_2": 0.0,
+            "lambda_1": 0.0,
+            "lambda_2": 0.0,
+            "entropy": 0.0,
+            "approx_kl": 0.0,
+            "kl_early_stopped": False,
+            "critic_warmup": False,
+        }
+        callback_iterations = []
+        with (
+            redirect_stdout(StringIO()),
+            patch.object(trainer, "train_iteration", return_value=metrics),
+        ):
+            history = trainer.train(
+                episodes=5,
+                checkpoint_dir=None,
+                checkpoint_interval=1,
+                log_interval=2,
+                rollout_log_interval=0,
+                minibatch_log_interval=0,
+                early_stopping_reward_threshold=-2e-4,
+                early_stopping_cost_threshold=1e-4,
+                iteration_callback=lambda iteration, current_metrics, active: (
+                    callback_iterations.append(iteration)
+                ),
+            )
+
+        self.assertEqual(len(history), 2)
+        self.assertEqual(callback_iterations, [1, 2])
 
     def test_negative_time_budget_is_rejected(self):
         """Reject a negative time budget before training."""

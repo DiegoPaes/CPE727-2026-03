@@ -260,6 +260,8 @@ class PPOEALTrainer:
             zero_cost_advantages_without_violation: Whether a cost advantage
                 is set to zero when the rollout has no violation of that cost
                 (default ``False``).
+            weight_decay: Non-negative L2 penalty applied to actor weights
+                during PPO optimization (default 0).
             rollout_num_threads: Torch threads used while collecting rollouts,
                 or ``None`` to keep the current setting.
             update_num_threads: Torch threads used during the PPO update, or
@@ -310,6 +312,9 @@ class PPOEALTrainer:
         entropy_coefficient = float(hyperparameters["entropy_coefficient"])
         if not np.isfinite(entropy_coefficient) or entropy_coefficient < 0:
             raise ValueError("entropy_coefficient must be finite and non-negative")
+        weight_decay = float(hyperparameters.get("weight_decay", 0.0))
+        if not np.isfinite(weight_decay) or weight_decay < 0:
+            raise ValueError("weight_decay must be finite and non-negative")
         target_kl = hyperparameters["target_kl"]
         if target_kl is not None:
             target_kl = float(target_kl)
@@ -380,6 +385,7 @@ class PPOEALTrainer:
         self.actor_optimizer = torch.optim.Adam(
             self.actor.parameters(),
             lr=hyperparameters["actor_learning_rate"],
+            weight_decay=weight_decay,
         )
         self.critic_optimizers = [
             torch.optim.Adam(
@@ -847,6 +853,8 @@ class PPOEALTrainer:
         minibatch_log_interval,
         iteration_callback=None,
         time_budget_seconds=None,
+        early_stopping_reward_threshold=None,
+        early_stopping_cost_threshold=None,
     ):
         """Run PPO-EAL updates and periodically persist training checkpoints.
 
@@ -854,7 +862,9 @@ class PPOEALTrainer:
             episodes: Maximum number of rollout and optimization iterations.
             checkpoint_dir: Directory for checkpoints, or ``None`` to disable.
             checkpoint_interval: Save frequency in training iterations.
-            log_interval: Print episode metrics at this frequency; zero disables.
+            log_interval: Print episode metrics at this frequency; zero disables
+                logging and early stopping. At logged iterations, training stops
+                if reward exceeds -2e-4 and both mean costs are below 1e-4.
             rollout_log_interval: Number of rollout transitions between logs.
             minibatch_log_interval: Number of mini-batches between logs.
             iteration_callback: Optional callable ``callback(iteration,
@@ -863,7 +873,11 @@ class PPOEALTrainer:
             time_budget_seconds: Optional wall-clock budget. When set, training
                 stops after the first iteration (callback included) that ends
                 with the elapsed time at or above the budget.
-
+            early_stopping_reward_threshold: Optional minimum mean rollout
+                reward required to stop. Compared strictly with ``>``.
+            early_stopping_cost_threshold: Optional maximum mean rollout cost
+                for both costs to stop. Compared strictly with ``<``.
+                Both early-stopping thresholds must be set, or both omitted.
         Returns:
             List of per-iteration metrics.
         """
@@ -871,6 +885,28 @@ class PPOEALTrainer:
             raise ValueError("episodes must be a positive integer")
         if checkpoint_interval <= 0 or log_interval < 0:
             raise ValueError("checkpoint_interval must be positive and log_interval non-negative")
+        if (early_stopping_reward_threshold is None) != (
+            early_stopping_cost_threshold is None
+        ):
+            raise ValueError(
+                "both early-stopping thresholds must be set or omitted"
+            )
+        if early_stopping_reward_threshold is not None:
+            early_stopping_reward_threshold = float(
+                early_stopping_reward_threshold
+            )
+            early_stopping_cost_threshold = float(
+                early_stopping_cost_threshold
+            )
+            if (
+                not np.isfinite(early_stopping_reward_threshold)
+                or not np.isfinite(early_stopping_cost_threshold)
+                or early_stopping_cost_threshold < 0
+            ):
+                raise ValueError(
+                    "early-stopping thresholds must be finite and the cost "
+                    "threshold must be non-negative"
+                )
         if time_budget_seconds is not None:
             time_budget_seconds = float(time_budget_seconds)
             if not np.isfinite(time_budget_seconds) or time_budget_seconds < 0:
@@ -934,6 +970,20 @@ class PPOEALTrainer:
                 )
             if iteration_callback is not None:
                 iteration_callback(episode, metrics, self)
+            if (
+                log_interval
+                and early_stopping_reward_threshold is not None
+                and episode % log_interval == 0
+                and metrics["rollout_reward"] > early_stopping_reward_threshold
+                and metrics["mean_cost_1"] < early_stopping_cost_threshold
+                and metrics["mean_cost_2"] < early_stopping_cost_threshold
+            ):
+                print(
+                    f"Parada antecipada após a iteração {episode}: "
+                    "recompensa e custos dentro dos critérios.",
+                    flush=True,
+                )
+                break
             elapsed = time.monotonic() - start_time
             if time_budget_seconds is not None and elapsed >= time_budget_seconds:
                 print(
@@ -993,6 +1043,8 @@ def train_ppo_eal_mmc(
     minibatch_log_interval,
     device,
     current_reference,
+    early_stopping_reward_threshold=None,
+    early_stopping_cost_threshold=None,
 ):
     """Build and run the default PPO-EAL trainer for MMC control.
 
@@ -1009,6 +1061,10 @@ def train_ppo_eal_mmc(
         device: Torch device name, or ``None`` for automatic selection.
         current_reference: Fixed phase-current reference or a callable
             ``reference(time)`` returning one current per phase.
+        early_stopping_reward_threshold: Optional minimum reward for early
+            stopping, compared strictly with ``>``.
+        early_stopping_cost_threshold: Optional maximum mean cost for early
+            stopping, compared strictly with ``<`` for both costs.
 
     Returns:
         Trainer instance and its per-iteration metrics history.
@@ -1027,6 +1083,8 @@ def train_ppo_eal_mmc(
         log_interval=log_interval,
         rollout_log_interval=rollout_log_interval,
         minibatch_log_interval=minibatch_log_interval,
+        early_stopping_reward_threshold=early_stopping_reward_threshold,
+        early_stopping_cost_threshold=early_stopping_cost_threshold,
     )
     return trainer, history
 

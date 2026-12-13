@@ -22,10 +22,13 @@ Pipeline executed by ``python main.py``:
    simulation time.
 """
 
+from contextlib import redirect_stderr, redirect_stdout
 import copy
 from datetime import datetime
 from pathlib import Path
 import random
+import sys
+import traceback
 from time import monotonic
 
 import numpy as np
@@ -71,7 +74,7 @@ VOLTAGE_BASE = DC_LINK_VOLTAGE / NUM_SUBMODULES_PER_ARM
 # Referencias de corrente em amperes
 REFERENCE_AMPLITUDE = 100.0 # usado apenas na validação, durante o treinamento a referencia é randomizada
 REFERENCE_FREQUENCY = 60.0  #usado apenas na validação, durante o treinamento a referencia é randomizada
-REFERENCE_PHASE_DEGREES = 230.0
+REFERENCE_PHASE_DEGREES = 90.0
 
 # Treino: amplitude e fase sorteadas a cada episodio, para o agente aprender a
 # faixa de operacao inteira e nao uma unica trajetoria.
@@ -84,11 +87,14 @@ REFERENCE_PHASE_RANGE = (0.0, 2 * np.pi)
 # (imitacao + PPO) chega a TRAINING_TIME_BUDGET_HOURS ou quando completa
 # TRAINING_EPISODES iteracoes, o que vier primeiro. Com None, vale so o
 # numero de iteracoes.
-TRAINING_TIME_BUDGET_HOURS = 4.0
+TRAINING_TIME_BUDGET_HOURS = 4.5
+
 # Limite de iteracoes PPO-EAL (cada uma = 1 episodio de 0,2 s)
-TRAINING_EPISODES = 10000
+TRAINING_EPISODES = 1500
+
 # Tempo reservado no fim para salvar os modelos e rodar as validacoes
 FINAL_STAGE_RESERVE_SECONDS = 120.0
+
 # Um passo RK4 por decisao (validado contra 50 passos de 1 us)
 SIMULATION_TIME_STEP = 50e-6
 CONTROL_SUBSTEPS = 1
@@ -97,14 +103,18 @@ ENABLE_VOLTAGE_RIPPLE_COST = True
 ENABLE_CIRCULATING_CURRENT_COST = True
 ENABLE_LOAD_PRE_TRAINED_LAMBDAS = False
 INCLUDE_CURRENT_REFERENCE_IN_OBSERVATION = True
+WEIGHT_DECAY = 1E-3  # regularizacao L2 para evitar saturacao do ator
+
 # Observacao ampliada: quadratura da referencia, correntes de braco e posicao
 # (rank) de cada capacitor no seu braco, que e o que um sorting usa.
 INCLUDE_REFERENCE_QUADRATURE_IN_OBSERVATION = True
 INCLUDE_ARM_CURRENTS_IN_OBSERVATION = True
 INCLUDE_CAPACITOR_VOLTAGE_RANKS_IN_OBSERVATION = True
 CAPACITOR_VOLTAGE_DEVIATION_SCALE = 10.0  # observa (v_C/V_base - 1)*10
+
 # Padroniza as entradas das redes com estatisticas dos dados do especialista
 NORMALIZE_OBSERVATIONS = True
+
 # Estado inicial sorteado: desvio individual e desvio comum por braco.
 INITIAL_CAPACITOR_VOLTAGE_SPREAD = 0.03
 INITIAL_ARM_VOLTAGE_OFFSET = 0.05
@@ -147,6 +157,7 @@ PPO_HYPERPARAMETERS = {
     "actor_depth": 5,
     "actor_width": 256,
     "actor_learning_rate": 1e-5,
+    "weight_decay": WEIGHT_DECAY,
     "actor_activation": nn.ReLU,
     "critic_depth": 3,
     "critic_width": 256,
@@ -174,6 +185,8 @@ PPO_HYPERPARAMETERS = {
 }
 CHECKPOINT_INTERVAL = 100  # cada checkpoint ocupa cerca de 9 MB
 LOG_INTERVAL = 10
+EARLY_STOPPING_REWARD_THRESHOLD = -2e-4
+EARLY_STOPPING_COST_THRESHOLD = 1e-5
 ROLLOUT_LOG_INTERVAL = 0
 MINIBATCH_LOG_INTERVAL = 0
 # Avaliacao deterministica periodica com os capacitores partindo de 800 V
@@ -1128,6 +1141,69 @@ def print_validation_summary(summary, title):
     )
 
 
+class TeeStream:
+    """Write text to both a terminal stream and a training log file."""
+
+    def __init__(self, terminal_stream, log_file):
+        """Store the terminal stream and the shared log file."""
+        self.terminal_stream = terminal_stream
+        self.log_file = log_file
+
+    def write(self, text):
+        """Write and flush text to the terminal and log destinations."""
+        self.terminal_stream.write(text)
+        self.log_file.write(text)
+        self.log_file.flush()
+        return len(text)
+
+    def flush(self):
+        """Flush both output destinations."""
+        self.terminal_stream.flush()
+        self.log_file.flush()
+
+    def isatty(self):
+        """Return whether the original terminal stream is interactive."""
+        return self.terminal_stream.isatty()
+
+    def __getattr__(self, name):
+        """Delegate other stream attributes to the original terminal."""
+        return getattr(self.terminal_stream, name)
+
+
+def run_with_logging(training_function):
+    """Run training while mirroring standard output and errors to a log.
+
+    Args:
+        training_function: Callable that executes the training pipeline.
+
+    Returns:
+        The value returned by ``training_function``.
+    """
+    logs_directory = PROJECT_DIRECTORY / "logs"
+    logs_directory.mkdir(parents=True, exist_ok=True)
+    timestamp = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
+    log_path = logs_directory / f"training_{timestamp}.log"
+
+    with log_path.open("w", encoding="utf-8", buffering=1) as log_file:
+        stdout_tee = TeeStream(sys.stdout, log_file)
+        stderr_tee = TeeStream(sys.stderr, log_file)
+        with redirect_stdout(stdout_tee), redirect_stderr(stderr_tee):
+            print(f"Log do treinamento: {log_path}", flush=True)
+            try:
+                return training_function()
+            except SystemExit as error:
+                if error.code is not None and not isinstance(error.code, int):
+                    print(error.code, file=sys.stderr, flush=True)
+                raise
+            except BaseException as error:
+                traceback.print_exception(
+                    type(error), error, error.__traceback__, file=sys.stderr
+                )
+                raise SystemExit(
+                    130 if isinstance(error, KeyboardInterrupt) else 1
+                ) from None
+
+
 def load_pretrained_networks(actor, critics, model_path, env):
     """Load actor and critic weights after checking environment dimensions.
 
@@ -1362,6 +1438,8 @@ def main():
         minibatch_log_interval=MINIBATCH_LOG_INTERVAL,
         iteration_callback=evaluate_during_training,
         time_budget_seconds=ppo_time_budget,
+        early_stopping_reward_threshold=EARLY_STOPPING_REWARD_THRESHOLD,
+        early_stopping_cost_threshold=EARLY_STOPPING_COST_THRESHOLD,
     )
 
     last_path = save_trained_network(
@@ -1402,4 +1480,4 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    run_with_logging(main)
