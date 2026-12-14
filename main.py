@@ -198,7 +198,7 @@ PPO_HYPERPARAMETERS = {
 CHECKPOINT_INTERVAL = 100  # cada checkpoint ocupa cerca de 9 MB
 LOG_INTERVAL = 10
 EARLY_STOPPING_REWARD_THRESHOLD = -2e-4
-EARLY_STOPPING_COST_THRESHOLD = 1e-5
+EARLY_STOPPING_COST_THRESHOLD = 1e-4
 ROLLOUT_LOG_INTERVAL = 0
 MINIBATCH_LOG_INTERVAL = 0
 # Avaliacao deterministica periodica com os capacitores partindo de 800 V
@@ -985,7 +985,12 @@ def save_imitation_network(env, actor, critics, history):
     return model_path
 
 
-def create_validation_env(checkpoint, duration=VALIDATION_DURATION):
+def create_validation_env(
+    checkpoint,
+    duration=VALIDATION_DURATION,
+    time_step=SIMULATION_TIME_STEP,
+    control_substeps=CONTROL_SUBSTEPS,
+):
     """Create the validation environment from saved model configuration.
 
     Checkpoints saved before the extended observation existed do not record
@@ -994,12 +999,16 @@ def create_validation_env(checkpoint, duration=VALIDATION_DURATION):
     Args:
         checkpoint: Loaded model checkpoint dictionary.
         duration: Simulated time of the validation episode in seconds.
+        time_step: Solver integration period in seconds.
+        control_substeps: Solver steps held for each controller action.
 
     Returns:
         MMC environment configured for the validation episode.
     """
     return create_mmc_env(
         episode_duration=duration,
+        time_step=time_step,
+        control_substeps=control_substeps,
         num_phases=checkpoint.get("num_phases", NUM_PHASES),
         num_submodules_per_arm=checkpoint.get(
             "num_submodules_per_arm", NUM_SUBMODULES_PER_ARM

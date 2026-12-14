@@ -29,9 +29,13 @@ from main import (
     VOLTAGE_BASE,
     SinusoidalReference,
     create_validation_env,
-    create_expert_controller,
     load_actor_from_checkpoint,
     set_random_seed,
+)
+from src.controlador_psim import (
+    ControladorPSIM,
+    GRAVAR_A_CADA as PSIM_RECORD_STRIDE,
+    PASSO as PSIM_TIME_STEP,
 )
 from src.ppo_eal_training import greedy_action
 from src.validation_metrics_to_markdown import convert_csv_to_markdown
@@ -41,6 +45,7 @@ from src.validation_metrics_to_markdown import convert_csv_to_markdown
 MODEL_PATHS = [
     Path("models/ppo_eal_mmc_monofasico_20261213_075037.pt"),
     Path("models/ppo_eal_mmc_monofasico_20261212_191851.pt"),
+    Path("models/ppo_eal_mmc_monofasico_20261213_230520.pt")
 ]
 REFERENCE_AMPLITUDES_PU = (1.1, 0.5)
 VALIDATION_NUM_PHASES = 3
@@ -463,9 +468,12 @@ def run_simulation(
     simulation_checkpoint["num_phases"] = VALIDATION_NUM_PHASES
     if use_classical_controller:
         env = create_validation_env(
-            simulation_checkpoint, duration=VALIDATION_DURATION
+            simulation_checkpoint,
+            duration=VALIDATION_DURATION,
+            time_step=PSIM_TIME_STEP,
+            control_substeps=1,
         )
-        controller = create_expert_controller(env)
+        controller = ControladorPSIM(env)
         actor = None
     else:
         actor_checkpoint = checkpoint.copy()
@@ -503,9 +511,18 @@ def run_simulation(
     ripples = []
     capacitor_voltages_history = []
     with torch.no_grad():
-        for _ in range(env.episode_steps):
+        record_stride = PSIM_RECORD_STRIDE if controller is not None else 1
+        for step_index in range(env.episode_steps):
+            sample_time = env._simulation_time
             if controller is not None:
-                action_array = controller.act(env.get_measurements())
+                current_reference = reference(sample_time)
+                env.set_current_reference(
+                    current_reference,
+                    quadrature=reference.quadrature(sample_time),
+                )
+                action_array = controller.act(
+                    env.get_measurements(), current_reference, sample_time
+                )
             else:
                 action_array = get_actor_action(
                     actor,
@@ -513,22 +530,24 @@ def run_simulation(
                     env,
                     replicate_single_phase=(model_num_phases == 1),
                 )
-
-            sample_time = env._simulation_time
-            env.set_current_reference(
-                reference(sample_time),
-                quadrature=reference.quadrature(sample_time),
-            )
+                env.set_current_reference(
+                    reference(sample_time),
+                    quadrature=reference.quadrature(sample_time),
+                )
             observation, _, terminated, truncated, info = env.step(action_array)
-            sample_times.append(info["time"])
-            phase_outputs.append(info["phase_outputs"])
-            references.append(info["current_reference"])
-            costs.append(info["costs"])
-            capacitor_voltages = env.get_measurements()["capacitor_voltages"]
-            capacitor_voltages_history.append(capacitor_voltages)
-            ripples.append(
-                np.max(np.abs(capacitor_voltages - env.voltage_base) / env.voltage_base)
-            )
+            if step_index % record_stride == record_stride - 1:
+                sample_times.append(info["time"])
+                phase_outputs.append(info["phase_outputs"])
+                references.append(info["current_reference"])
+                costs.append(info["costs"])
+                capacitor_voltages = env.get_measurements()["capacitor_voltages"]
+                capacitor_voltages_history.append(capacitor_voltages)
+                ripples.append(
+                    np.max(
+                        np.abs(capacitor_voltages - env.voltage_base)
+                        / env.voltage_base
+                    )
+                )
             if terminated or truncated:
                 break
 
