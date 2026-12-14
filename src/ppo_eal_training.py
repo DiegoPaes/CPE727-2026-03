@@ -863,8 +863,8 @@ class PPOEALTrainer:
             checkpoint_dir: Directory for checkpoints, or ``None`` to disable.
             checkpoint_interval: Save frequency in training iterations.
             log_interval: Print episode metrics at this frequency; zero disables
-                logging and early stopping. At logged iterations, training stops
-                if reward exceeds -2e-4 and both mean costs are below 1e-4.
+                logging and early stopping. Early stopping is checked at logged
+                iterations when both thresholds below are provided.
             rollout_log_interval: Number of rollout transitions between logs.
             minibatch_log_interval: Number of mini-batches between logs.
             iteration_callback: Optional callable ``callback(iteration,
@@ -1300,7 +1300,9 @@ def train_behavior_cloning(
     """Fit the actor logits to the expert labels with cross-entropy.
 
     Args:
-        actor: ``FlexibleActor`` to train in place.
+        actor: Policy actor to train in place. Actors implementing
+            ``forward_with_reconstruction`` jointly train the action
+            classifier and observation decoder.
         observations: Array shaped (samples, obs_dim).
         labels: Integer array shaped (samples, cells) with values 0, 1, 2.
         epochs: Number of passes over the training split.
@@ -1317,6 +1319,8 @@ def train_behavior_cloning(
 
     Returns:
         Dictionary with final training loss and validation accuracies.
+        Autoencoder actors also report separate classification and
+        reconstruction losses; their combined value is ``training_loss``.
     """
     if observations.shape[0] != labels.shape[0]:
         raise ValueError("observations and labels must have the same length")
@@ -1378,7 +1382,8 @@ def _fit_behavior_cloning(
     """Run the cross-entropy epochs of ``train_behavior_cloning``.
 
     Args:
-        actor: Actor trained in place.
+        actor: Policy actor trained in place; autoencoder actors also optimize
+            their decoder's observation reconstruction.
         observations: Array shaped (samples, obs_dim).
         labels: Integer array shaped (samples, cells).
         training_indices: Indices of the training split.
@@ -1403,31 +1408,61 @@ def _fit_behavior_cloning(
     )
     actor.train()
     training_loss = float("nan")
+    classification_loss = float("nan")
+    reconstruction_loss = 0.0
     for epoch in range(1, epochs + 1):
         shuffled = random_generator.permutation(training_indices)
-        total_loss = 0.0
+        total_classification_loss = 0.0
+        total_reconstruction_loss = 0.0
         total_samples = 0
         for start in range(0, shuffled.size, batch_size):
             batch_indices = torch.as_tensor(shuffled[start:start + batch_size])
             batch_observations = observation_tensor[batch_indices].to(device)
             batch_labels = label_tensor[batch_indices].to(device)
-            logits = actor(batch_observations)
-            loss = F.cross_entropy(
+            if hasattr(actor, "forward_with_reconstruction"):
+                logits, reconstruction, reconstruction_target = (
+                    actor.forward_with_reconstruction(batch_observations)
+                )
+                batch_reconstruction_loss = F.mse_loss(
+                    reconstruction, reconstruction_target
+                )
+            else:
+                logits = actor(batch_observations)
+                batch_reconstruction_loss = None
+            batch_classification_loss = F.cross_entropy(
                 logits.reshape(-1, 3),
                 batch_labels.reshape(-1),
                 label_smoothing=label_smoothing,
             )
+            loss = batch_classification_loss
+            if batch_reconstruction_loss is not None:
+                loss = loss + batch_reconstruction_loss
             optimizer.zero_grad()
             loss.backward()
             optimizer.step()
-            total_loss += float(loss.detach()) * batch_indices.numel()
+            sample_count = batch_indices.numel()
+            total_classification_loss += (
+                float(batch_classification_loss.detach()) * sample_count
+            )
+            if batch_reconstruction_loss is not None:
+                total_reconstruction_loss += (
+                    float(batch_reconstruction_loss.detach()) * sample_count
+                )
             total_samples += batch_indices.numel()
-        training_loss = total_loss / total_samples
+        classification_loss = total_classification_loss / total_samples
+        reconstruction_loss = total_reconstruction_loss / total_samples
+        training_loss = classification_loss + reconstruction_loss
         should_log = epoch == 1 or epoch == epochs or epoch % 5 == 0
         if log_function is not None and should_log:
-            log_function(
+            message = (
                 f"  Imitação | época {epoch}/{epochs} | perda {training_loss:.5f}"
             )
+            if hasattr(actor, "forward_with_reconstruction"):
+                message += (
+                    f" | classificação {classification_loss:.5f}"
+                    f" | reconstrução {reconstruction_loss:.5f}"
+                )
+            log_function(message)
 
     accuracies = behavior_cloning_accuracy(
         actor,
@@ -1436,6 +1471,9 @@ def _fit_behavior_cloning(
         device=device,
     )
     accuracies["training_loss"] = training_loss
+    if hasattr(actor, "forward_with_reconstruction"):
+        accuracies["classification_loss"] = classification_loss
+        accuracies["reconstruction_loss"] = reconstruction_loss
     return accuracies
 
 
@@ -1559,7 +1597,8 @@ def run_imitation_pretraining(
         env: Training ``MMCEnv``.
         expert: Expert controller.
         reference: Randomized reference callable with ``reset_episode()``.
-        actor: ``FlexibleActor`` trained in place.
+        actor: Policy actor trained in place; autoencoder actors jointly train
+            their action classifier and observation decoder.
         settings: Dictionary with ``expert_episodes``, ``dagger_iterations``,
             ``dagger_episodes``, ``dagger_expert_probability``, ``epochs``,
             ``dagger_epochs``, ``batch_size``, ``learning_rate``,
@@ -1576,7 +1615,8 @@ def run_imitation_pretraining(
         Tuple ``(history, statistics)``: ``history`` has one metric dictionary
         per training round and ``statistics`` holds the observation ``mean``
         and ``std`` of the expert dataset, already installed in the actor's
-        normalizer (when it has one) and reusable for the critics.
+        normalizer (when it has one) and reusable for the critics. Autoencoder
+        rounds report classification and reconstruction losses separately.
     """
     required = {
         "expert_episodes",

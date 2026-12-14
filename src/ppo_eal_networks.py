@@ -165,6 +165,86 @@ class MLPActorBackbone(BaseActorBackbone):
         return self.network(state)
 
 
+class AutoencoderActorBackbone(BaseActorBackbone):
+    """Encode observations into a latent space and reconstruct them."""
+
+    def __init__(
+        self,
+        input_dim,
+        hidden_dims,
+        latent_dim,
+        activation_fn,
+        normalize_observations=False,
+    ):
+        """Build symmetric encoder and decoder MLPs.
+
+        Args:
+            input_dim: Number of observation features.
+            hidden_dims: Encoder and decoder hidden widths, in order from the
+                observation toward the latent representation.
+            latent_dim: Number of features in the bottleneck representation.
+            activation_fn: Zero-argument activation module constructor.
+            normalize_observations: Whether to standardize observations before
+                encoding and use standardized observations as reconstruction
+                targets.
+        """
+        if not isinstance(latent_dim, int) or latent_dim <= 0:
+            raise ValueError("latent_dim must be a positive integer")
+        if any(not isinstance(width, int) or width <= 0 for width in hidden_dims):
+            raise ValueError("hidden_dims must contain positive integers")
+        super().__init__(input_dim, latent_dim)
+        self.observation_normalizer = (
+            ObservationNormalizer(input_dim) if normalize_observations else None
+        )
+        self.encoder = _build_mlp(
+            input_dim, hidden_dims, activation_fn, output_dim=latent_dim
+        )
+        self.decoder = _build_mlp(
+            latent_dim,
+            list(reversed(hidden_dims)),
+            activation_fn,
+            output_dim=input_dim,
+        )
+
+    def forward(self, state):
+        """Encode a batch of observations into latent features.
+
+        Args:
+            state: Batch of raw observations shaped ``(batch, input_dim)``.
+
+        Returns:
+            Latent features shaped ``(batch, latent_dim)``.
+        """
+        if self.observation_normalizer is not None:
+            state = self.observation_normalizer(state)
+        return self.encoder(state)
+
+    def reconstruct(self, latent):
+        """Decode latent features into standardized observation estimates.
+
+        Args:
+            latent: Tensor shaped ``(batch, latent_dim)``.
+
+        Returns:
+            Reconstructed observations in normalized feature space when an
+            observation normalizer is enabled, or in raw input space otherwise.
+        """
+        return self.decoder(latent)
+
+    def reconstruction_target(self, state):
+        """Return the observation target in the decoder's output space.
+
+        Args:
+            state: Batch of raw observations.
+
+        Returns:
+            Raw or standardized observations matching the decoder output.
+        """
+        if self.observation_normalizer is not None:
+            return self.observation_normalizer(state)
+        return state
+
+
 class FlexibleActor(nn.Module):
     """Factorized categorical policy with an interchangeable backbone."""
 
@@ -190,7 +270,9 @@ class FlexibleActor(nn.Module):
         A single observation is treated as a batch of size one.
         """
         state = torch.as_tensor(
-            state, dtype=torch.float32, device=self.action_head.weight.device
+            state,
+            dtype=torch.float32,
+            device=next(self.action_head.parameters()).device,
         )
         if state.ndim == 1:
             state = state.unsqueeze(0)
@@ -232,6 +314,74 @@ class FlexibleActor(nn.Module):
         if single_state:
             return action.squeeze(0), log_prob.squeeze(0), entropy.squeeze(0)
         return action, log_prob, entropy
+
+
+class AutoencoderActor(FlexibleActor):
+    """Factorized categorical policy with an autoencoder feature extractor."""
+
+    def __init__(
+        self,
+        num_submodules,
+        backbone,
+        classifier_depth,
+        classifier_width,
+        activation_fn,
+    ):
+        """Create a policy with a shallow classifier over latent features.
+
+        Args:
+            num_submodules: Number of independently controlled submodules.
+            backbone: ``AutoencoderActorBackbone`` instance.
+            classifier_depth: Number of hidden layers in the classifier; zero
+                creates a linear classifier.
+            classifier_width: Width of each classifier hidden layer.
+            activation_fn: Zero-argument activation module constructor.
+        """
+        if not isinstance(backbone, AutoencoderActorBackbone):
+            raise TypeError("backbone must be an AutoencoderActorBackbone")
+        if not isinstance(num_submodules, int) or num_submodules <= 0:
+            raise ValueError("num_submodules must be a positive integer")
+        if not isinstance(classifier_depth, int) or classifier_depth < 0:
+            raise ValueError("classifier_depth must be a non-negative integer")
+        if not isinstance(classifier_width, int) or classifier_width <= 0:
+            raise ValueError("classifier_width must be a positive integer")
+
+        nn.Module.__init__(self)
+        self.num_submodules = num_submodules
+        self.backbone = backbone
+        self.classifier_depth = classifier_depth
+        self.classifier_width = classifier_width
+        self.action_head = _build_mlp(
+            backbone.latent_dim,
+            [classifier_width] * classifier_depth,
+            activation_fn,
+            output_dim=num_submodules * 3,
+        )
+
+    def forward_with_reconstruction(self, state):
+        """Return policy logits and the autoencoder reconstruction pair.
+
+        Args:
+            state: One observation or a batch shaped ``(batch, input_dim)``.
+
+        Returns:
+            Tuple of logits shaped ``(batch, submodules, 3)``, reconstructed
+            observations, and reconstruction targets.
+        """
+        state = torch.as_tensor(
+            state, dtype=torch.float32, device=self.action_head[0].weight.device
+        )
+        if state.ndim == 1:
+            state = state.unsqueeze(0)
+        if state.ndim != 2 or state.shape[-1] != self.backbone.input_dim:
+            raise ValueError(
+                f"state must have shape (batch, {self.backbone.input_dim})"
+            )
+        latent = self.backbone(state)
+        logits = self.action_head(latent).reshape(-1, self.num_submodules, 3)
+        reconstruction = self.backbone.reconstruct(latent)
+        target = self.backbone.reconstruction_target(state)
+        return logits, reconstruction, target
 
 
 class SingleCritic(nn.Module):

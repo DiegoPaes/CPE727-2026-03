@@ -12,15 +12,54 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from MMCEnv import MMCEnv, solver as mmc_solver
 from ppo_eal_networks import (
+    AutoencoderActor,
+    AutoencoderActorBackbone,
     FlexibleActor,
     MLPActorBackbone,
     MultiObjectiveRolloutBuffer,
     UnifiedCritics,
+    set_observation_statistics,
 )
 
 
 class PPOEALNetworkTests(unittest.TestCase):
     """Verify network dimensions and multi-objective rollout calculations."""
+
+    def test_autoencoder_actor_reconstructs_and_returns_mmc_policy_logits(self):
+        """Keep the classifier API compatible with MMC and expose reconstructions."""
+        actor = AutoencoderActor(
+            num_submodules=3,
+            backbone=AutoencoderActorBackbone(
+                input_dim=6,
+                hidden_dims=[8, 8],
+                latent_dim=4,
+                activation_fn=torch.nn.ReLU,
+                normalize_observations=True,
+            ),
+            classifier_depth=1,
+            classifier_width=5,
+            activation_fn=torch.nn.ReLU,
+        )
+        set_observation_statistics(
+            [actor], np.arange(6, dtype=np.float32), np.full(6, 2.0)
+        )
+        observations = torch.randn(2, 6)
+
+        logits = actor(observations)
+        reconstruction_logits, reconstruction, target = (
+            actor.forward_with_reconstruction(observations)
+        )
+        action, log_probability, entropy = actor.get_action_and_value(
+            observations[0]
+        )
+
+        self.assertEqual(tuple(logits.shape), (2, 3, 3))
+        self.assertEqual(tuple(reconstruction_logits.shape), (2, 3, 3))
+        self.assertEqual(tuple(reconstruction.shape), (2, 6))
+        self.assertEqual(tuple(target.shape), (2, 6))
+        self.assertEqual(tuple(action.shape), (3,))
+        self.assertTrue(torch.isfinite(log_probability))
+        self.assertTrue(torch.isfinite(entropy))
 
     def test_actor_actions_match_mmc_environment(self):
         """Ensure sampled actor actions have the shape and values MMCEnv needs."""

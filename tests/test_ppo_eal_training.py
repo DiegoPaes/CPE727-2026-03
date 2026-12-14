@@ -31,13 +31,18 @@ from main import (
     EVALUATION_RECOVERY_C1_MARGIN,
     PPO_HYPERPARAMETERS,
     RandomizedPhaseReference,
+    actor_architecture_metadata,
+    build_actor,
     create_training_env,
     enabled_costs,
+    load_actor_from_checkpoint,
     load_pretrained_networks,
     set_random_seed,
     summarize_evaluation,
 )
 from ppo_eal_networks import (
+    AutoencoderActor,
+    AutoencoderActorBackbone,
     FlexibleActor,
     MLPActorBackbone,
     UnifiedCritics,
@@ -776,6 +781,49 @@ class ExpertControllerTests(unittest.TestCase):
 class ImitationTests(unittest.TestCase):
     """Verify the imitation utilities and the observation normalizer."""
 
+    def test_autoencoder_actor_architecture_is_restored_from_checkpoint(self):
+        """Reload autoencoder metadata and preserve legacy MLP checkpoint loading."""
+        env = plant_env(duration=2 * 50e-6)
+        hyperparameters = test_hyperparameters()
+        actor = build_actor(
+            env.observation_space.shape[0],
+            env.action_space.nvec.size,
+            hyperparameters,
+            normalize=True,
+            autoencoder_settings={"enabled": True, "latent_dim": 5},
+            classifier_settings={"depth": 1, "width": 7},
+        )
+        checkpoint = {
+            "ppo_hyperparameters": hyperparameters,
+            "normalize_observations": True,
+            "actor_architecture": actor_architecture_metadata(actor),
+            "actor": actor.state_dict(),
+        }
+
+        restored_actor = load_actor_from_checkpoint(checkpoint, env)
+        legacy_actor = build_actor(
+            env.observation_space.shape[0],
+            env.action_space.nvec.size,
+            hyperparameters,
+            normalize=False,
+            autoencoder_settings={"enabled": False},
+        )
+        legacy_checkpoint = {
+            "ppo_hyperparameters": hyperparameters,
+            "normalize_observations": False,
+            "actor": legacy_actor.state_dict(),
+        }
+        restored_legacy_actor = load_actor_from_checkpoint(legacy_checkpoint, env)
+
+        self.assertEqual(type(restored_actor).__name__, "AutoencoderActor")
+        self.assertEqual(restored_actor.backbone.latent_dim, 5)
+        self.assertEqual(restored_actor.classifier_width, 7)
+        torch.testing.assert_close(
+            restored_actor(torch.zeros(env.observation_space.shape[0])),
+            actor(torch.zeros(env.observation_space.shape[0])),
+        )
+        self.assertEqual(type(restored_legacy_actor).__name__, "FlexibleActor")
+
     def test_normalizer_statistics_change_outputs_and_are_saved(self):
         """Store the statistics as buffers and apply them in the forward pass."""
         torch.manual_seed(0)
@@ -835,6 +883,56 @@ class ImitationTests(unittest.TestCase):
         self.assertEqual(action.shape, (20,))
         self.assertTrue(np.all(np.isin(action, (0, 1, 2))))
 
+    def test_autoencoder_behavior_cloning_optimizes_reconstruction_and_actions(self):
+        """Use both reconstruction and expert labels in autoencoder pretraining."""
+        torch.manual_seed(4)
+        observations = np.random.default_rng(4).normal(size=(32, 6)).astype(
+            np.float32
+        )
+        labels = np.random.default_rng(5).integers(0, 3, size=(32, 2))
+        actor = AutoencoderActor(
+            num_submodules=2,
+            backbone=AutoencoderActorBackbone(
+                input_dim=6,
+                hidden_dims=[8],
+                latent_dim=3,
+                activation_fn=torch.nn.ReLU,
+                normalize_observations=True,
+            ),
+            classifier_depth=1,
+            classifier_width=4,
+            activation_fn=torch.nn.ReLU,
+        )
+        set_observation_statistics(
+            [actor], observations.mean(axis=0), observations.std(axis=0)
+        )
+        decoder_weights_before = actor.backbone.decoder[0].weight.detach().clone()
+
+        metrics = train_behavior_cloning(
+            actor,
+            observations,
+            labels,
+            epochs=2,
+            batch_size=8,
+            learning_rate=1e-3,
+            validation_fraction=0.0,
+            random_generator=np.random.default_rng(6),
+            log_function=None,
+        )
+
+        self.assertTrue(np.isfinite(metrics["classification_loss"]))
+        self.assertTrue(np.isfinite(metrics["reconstruction_loss"]))
+        self.assertFalse(
+            torch.equal(
+                decoder_weights_before, actor.backbone.decoder[0].weight.detach()
+            )
+        )
+        self.assertAlmostEqual(
+            metrics["training_loss"],
+            metrics["classification_loss"] + metrics["reconstruction_loss"],
+            places=5,
+        )
+
 
 class TrainerExtensionTests(unittest.TestCase):
     """Verify critic warm-up, cost advantages, quadrature, and callbacks."""
@@ -874,6 +972,41 @@ class TrainerExtensionTests(unittest.TestCase):
                 )
             )
         )
+
+    def test_autoencoder_actor_runs_a_ppo_update(self):
+        """Update the latent classifier with PPO while not using the decoder."""
+        env = plant_env(duration=2 * 50e-6)
+        actor = AutoencoderActor(
+            num_submodules=env.action_space.nvec.size,
+            backbone=AutoencoderActorBackbone(
+                input_dim=env.observation_space.shape[0],
+                hidden_dims=[8],
+                latent_dim=4,
+                activation_fn=torch.nn.ReLU,
+            ),
+            classifier_depth=1,
+            classifier_width=8,
+            activation_fn=torch.nn.ReLU,
+        )
+        trainer = PPOEALTrainer(
+            env=env,
+            hyperparameters=test_hyperparameters(
+                rollout_steps=2, ppo_epochs=1, minibatch_size=2
+            ),
+            enabled_costs=(True, True),
+            actor=actor,
+            current_reference=SineReference(40.0),
+        )
+
+        metrics = trainer.train_iteration(
+            rollout_log_interval=0, minibatch_log_interval=0
+        )
+
+        self.assertGreater(metrics["actor_updates"], 0)
+        self.assertEqual(
+            tuple(actor(env.observation_space.sample()).shape), (1, 20, 3)
+        )
+        self.assertIsNone(actor.backbone.decoder[0].weight.grad)
         second = trainer.train_iteration(
             rollout_log_interval=0, minibatch_log_interval=0
         )

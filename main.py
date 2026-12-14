@@ -37,6 +37,8 @@ from torch import nn
 
 from src.MMCEnv import ClassicalMMCController, MMCEnv
 from src.ppo_eal_networks import (
+    AutoencoderActor,
+    AutoencoderActorBackbone,
     FlexibleActor,
     MLPActorBackbone,
     UnifiedCritics,
@@ -114,6 +116,16 @@ CAPACITOR_VOLTAGE_DEVIATION_SCALE = 10.0  # observa (v_C/V_base - 1)*10
 
 # Padroniza as entradas das redes com estatisticas dos dados do especialista
 NORMALIZE_OBSERVATIONS = True
+
+# Habilita ou desabilita o autoencoder no ator
+AUTOENCODER_SETTINGS = {
+    "enabled": True,
+    "latent_dim": 32,
+}
+CLASSIFIER_SETTINGS = {
+    "depth": 1,
+    "width": 128,
+}
 
 # Estado inicial sorteado: desvio individual e desvio comum por braco.
 INITIAL_CAPACITOR_VOLTAGE_SPREAD = 0.03
@@ -530,7 +542,14 @@ class RandomizedPhaseReference:
         return self.amplitude * np.cos(self._angles(time))
 
 
-def build_actor(observation_dim, num_submodules, hyperparameters, normalize):
+def build_actor(
+    observation_dim,
+    num_submodules,
+    hyperparameters,
+    normalize,
+    autoencoder_settings=None,
+    classifier_settings=None,
+):
     """Create the PPO-EAL actor.
 
     Args:
@@ -538,10 +557,38 @@ def build_actor(observation_dim, num_submodules, hyperparameters, normalize):
         num_submodules: Number of controlled submodules.
         hyperparameters: Dictionary with the actor depth, width, activation.
         normalize: Whether the backbone standardizes its inputs.
+        autoencoder_settings: Optional dictionary with ``enabled`` and
+            ``latent_dim``; defaults to ``AUTOENCODER_SETTINGS``.
+        classifier_settings: Optional dictionary with classifier ``depth``
+            and ``width``; defaults to ``CLASSIFIER_SETTINGS``.
 
     Returns:
-        ``FlexibleActor`` instance.
+        ``FlexibleActor`` or ``AutoencoderActor`` instance.
     """
+    if autoencoder_settings is None:
+        autoencoder_settings = AUTOENCODER_SETTINGS
+    if classifier_settings is None:
+        classifier_settings = CLASSIFIER_SETTINGS
+    if not isinstance(autoencoder_settings.get("enabled"), bool):
+        raise ValueError("autoencoder enabled setting must be a boolean")
+    if autoencoder_settings["enabled"]:
+        encoder_widths = [hyperparameters["actor_width"]] * hyperparameters[
+            "actor_depth"
+        ]
+        backbone = AutoencoderActorBackbone(
+            observation_dim,
+            hidden_dims=encoder_widths,
+            latent_dim=autoencoder_settings["latent_dim"],
+            activation_fn=hyperparameters["actor_activation"],
+            normalize_observations=normalize,
+        )
+        return AutoencoderActor(
+            num_submodules,
+            backbone,
+            classifier_depth=classifier_settings["depth"],
+            classifier_width=classifier_settings["width"],
+            activation_fn=hyperparameters["actor_activation"],
+        )
     return FlexibleActor(
         num_submodules,
         MLPActorBackbone(
@@ -552,6 +599,26 @@ def build_actor(observation_dim, num_submodules, hyperparameters, normalize):
             normalize_observations=normalize,
         ),
     )
+
+
+def actor_architecture_metadata(actor):
+    """Describe the actor architecture for reconstructing saved checkpoints.
+
+    Args:
+        actor: Policy network created by ``build_actor``.
+
+    Returns:
+        Dictionary with the autoencoder flag and relevant latent/classifier
+        dimensions, or the disabled flag for a standard actor.
+    """
+    if not isinstance(actor, AutoencoderActor):
+        return {"autoencoder_enabled": False}
+    return {
+        "autoencoder_enabled": True,
+        "latent_dim": actor.backbone.latent_dim,
+        "classifier_depth": actor.classifier_depth,
+        "classifier_width": actor.classifier_width,
+    }
 
 
 def build_critics(observation_dim, hyperparameters, normalize):
@@ -844,6 +911,7 @@ def model_metadata(env, actor):
             env.include_current_reference_in_observation
         ),
         **observation_metadata(env, actor),
+        "actor_architecture": actor_architecture_metadata(actor),
         "voltage_ripple_limit": VOLTAGE_RIPPLE_LIMIT,
         "circulating_current_limit_pu": CIRCULATING_CURRENT_LIMIT_PU,
         "observation_dim": env.observation_space.shape[0],
@@ -983,11 +1051,32 @@ def load_actor_from_checkpoint(checkpoint, env):
         Actor in evaluation mode with the saved weights.
     """
     hyperparameters = checkpoint.get("ppo_hyperparameters", PPO_HYPERPARAMETERS)
+    saved_architecture = checkpoint.get("actor_architecture")
+    if saved_architecture is None:
+        autoencoder_settings = {"enabled": False}
+        classifier_settings = CLASSIFIER_SETTINGS
+    else:
+        autoencoder_settings = {
+            "enabled": saved_architecture.get("autoencoder_enabled", False),
+            "latent_dim": saved_architecture.get(
+                "latent_dim", AUTOENCODER_SETTINGS["latent_dim"]
+            ),
+        }
+        classifier_settings = {
+            "depth": saved_architecture.get(
+                "classifier_depth", CLASSIFIER_SETTINGS["depth"]
+            ),
+            "width": saved_architecture.get(
+                "classifier_width", CLASSIFIER_SETTINGS["width"]
+            ),
+        }
     actor = build_actor(
         env.observation_space.shape[0],
         env.action_space.nvec.size,
         hyperparameters,
         normalize=checkpoint.get("normalize_observations", False),
+        autoencoder_settings=autoencoder_settings,
+        classifier_settings=classifier_settings,
     )
     actor.load_state_dict(checkpoint["actor"])
     actor.eval()
