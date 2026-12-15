@@ -7,7 +7,7 @@ from pathlib import Path
 
 PROJECT_DIRECTORY = Path(__file__).resolve().parents[1]
 DEFAULT_INPUT_CSV = (
-    PROJECT_DIRECTORY / "results" / "validation_metrics_20261213_084907.csv"
+    PROJECT_DIRECTORY / "results" / "validation_metrics_20261213_234531.csv"
 )
 EXPECTED_COLUMNS = {
     "model",
@@ -51,6 +51,11 @@ def convert_csv_to_markdown(input_csv, output_markdown=None):
 
     if not rows:
         raise ValueError(f"O CSV não contém linhas de métricas: {input_csv}")
+
+    amplitude_order = {1.1: 0, 0.5: 1}
+    rows.sort(
+        key=lambda row: amplitude_order.get(float(row["amplitude_pu"]), 2)
+    )
 
     table_lines = [
         f"# Métricas de validação: `{input_csv.name}`",

@@ -81,7 +81,7 @@ CORTE_AMORTECIMENTO = 10.0  # Hz, passa-altas de 1ª ordem
 # ============================================================================
 # Moduladores (C Blocks MOD_*): NLC + PWM no SM extra, com sorting
 # ============================================================================
-FREQUENCIA_AMOSTRAGEM = 20000.0  # FS do C Block: novo nível a cada 50 µs
+FREQUENCIA_AMOSTRAGEM = 3000.0  # FS do C Block: novo nível a cada 333,3 µs
 USA_CCSC = True  # False ignora Vacirc, Vbcirc e Vccirc (teste)
 USA_SORTING = True  # False usa ordem fixa dos SMs (teste)
 
@@ -389,7 +389,7 @@ def _nlc_pwm_sorting(
     """
     Núcleo comum dos dois moduladores: o mesmo código dos C Blocks.
 
-    1) A cada 1/FREQUENCIA_AMOSTRAGEM (50 µs): referência do braço em pu de
+    1) A cada 1/FREQUENCIA_AMOSTRAGEM (333,3 µs): referência do braço em pu de
        V_BASE (1 - vs - vcirc no superior, 1 + vs - vcirc no inferior),
        número de SMs nref = vref * V_BASE/VC_BASE, parte inteira n_base e
        fração duty, e ordenação dos SMs: corrente >= 0 carrega, então os de
@@ -536,7 +536,7 @@ class ControladorPSIM:
 
         The phase references are transformed to dq at the current PSIM angle;
         PI states advance at the environment's 1 us cadence, while the NLC
-        extra-submodule PWM retains its 20 kHz update period.
+        extra-submodule PWM retains its 3 kHz update period.
 
         Args:
             measurements: Raw signals returned by ``MMCEnv.get_measurements``.

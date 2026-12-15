@@ -29,6 +29,7 @@ from main import (
     VOLTAGE_BASE,
     SinusoidalReference,
     create_validation_env,
+    create_expert_controller,
     load_actor_from_checkpoint,
     set_random_seed,
 )
@@ -43,11 +44,14 @@ from src.validation_metrics_to_markdown import convert_csv_to_markdown
 
 # Add or remove project-relative checkpoint paths here.
 MODEL_PATHS = [
-    Path("models/ppo_eal_mmc_monofasico_20261213_075037.pt"),
-    Path("models/ppo_eal_mmc_monofasico_20261212_191851.pt"),
-    Path("models/ppo_eal_mmc_monofasico_20261213_230520.pt")
+    Path("models/MLP.pt"),
+    Path("models/MLP+Regulação.pt"),
+    Path("models/Autoencoder+Classificador.pt")
 ]
 REFERENCE_AMPLITUDES_PU = (1.1, 0.5)
+# Escolha "psim" para o controlador exportado do PSIM ou
+# "environment" para o controlador clássico implementado no MMCEnv.
+CLASSICAL_CONTROLLER = "environment"
 VALIDATION_NUM_PHASES = 3
 USE_MAIN_ELECTRICAL_PARAMETERS = True
 USE_DETERMINISTIC_ACTIONS = True
@@ -467,13 +471,24 @@ def run_simulation(
     simulation_checkpoint = checkpoint.copy()
     simulation_checkpoint["num_phases"] = VALIDATION_NUM_PHASES
     if use_classical_controller:
-        env = create_validation_env(
-            simulation_checkpoint,
-            duration=VALIDATION_DURATION,
-            time_step=PSIM_TIME_STEP,
-            control_substeps=1,
-        )
-        controller = ControladorPSIM(env)
+        if CLASSICAL_CONTROLLER not in ("psim", "environment"):
+            raise ValueError(
+                'CLASSICAL_CONTROLLER deve ser "psim" ou "environment"'
+            )
+        if CLASSICAL_CONTROLLER == "psim":
+            env = create_validation_env(
+                simulation_checkpoint,
+                duration=VALIDATION_DURATION,
+                time_step=PSIM_TIME_STEP,
+                control_substeps=1,
+            )
+            controller = ControladorPSIM(env)
+        else:
+            env = create_validation_env(
+                simulation_checkpoint,
+                duration=VALIDATION_DURATION,
+            )
+            controller = create_expert_controller(env)
         actor = None
     else:
         actor_checkpoint = checkpoint.copy()
@@ -511,7 +526,12 @@ def run_simulation(
     ripples = []
     capacitor_voltages_history = []
     with torch.no_grad():
-        record_stride = PSIM_RECORD_STRIDE if controller is not None else 1
+        record_stride = (
+            PSIM_RECORD_STRIDE
+            if controller is not None
+            and CLASSICAL_CONTROLLER == "psim"
+            else 1
+        )
         for step_index in range(env.episode_steps):
             sample_time = env._simulation_time
             if controller is not None:
@@ -520,9 +540,12 @@ def run_simulation(
                     current_reference,
                     quadrature=reference.quadrature(sample_time),
                 )
-                action_array = controller.act(
-                    env.get_measurements(), current_reference, sample_time
-                )
+                if CLASSICAL_CONTROLLER == "psim":
+                    action_array = controller.act(
+                        env.get_measurements(), current_reference, sample_time
+                    )
+                else:
+                    action_array = controller.act(env.get_measurements())
             else:
                 action_array = get_actor_action(
                     actor,
@@ -606,53 +629,20 @@ def main():
         "load_current_thd_mean_percent",
     ]
 
-    classical_model_path = None
-    classical_checkpoint = None
+    classical_model_path = MODEL_PATHS[0]
+    if not classical_model_path.is_absolute():
+        classical_model_path = PROJECT_DIRECTORY / classical_model_path
+    if not classical_model_path.is_file():
+        raise FileNotFoundError(f"Modelo não encontrado: {classical_model_path}")
+    classical_checkpoint = torch.load(
+        classical_model_path, map_location="cpu", weights_only=False
+    )
+    if USE_MAIN_ELECTRICAL_PARAMETERS:
+        classical_checkpoint = apply_main_electrical_parameters(classical_checkpoint)
+
     with log_path.open("w", newline="", encoding="utf-8") as log_file:
         writer = csv.DictWriter(log_file, fieldnames=fields)
         writer.writeheader()
-        for configured_path in MODEL_PATHS:
-            model_path = configured_path
-            if not model_path.is_absolute():
-                model_path = PROJECT_DIRECTORY / model_path
-            if not model_path.is_file():
-                raise FileNotFoundError(f"Modelo não encontrado: {model_path}")
-            checkpoint = torch.load(
-                model_path, map_location="cpu", weights_only=False
-            )
-            if USE_MAIN_ELECTRICAL_PARAMETERS:
-                checkpoint = apply_main_electrical_parameters(checkpoint)
-            if classical_checkpoint is None:
-                classical_model_path = model_path
-                classical_checkpoint = checkpoint.copy()
-
-            for amplitude_pu in REFERENCE_AMPLITUDES_PU:
-                run_prefix = (
-                    f"{timestamp}_{model_path.stem}_amp_{str(amplitude_pu).replace('.', 'p')}pu"
-                )
-                print(
-                    f"Simulando {model_path.name} com referência {amplitude_pu:.1f} p.u.",
-                    flush=True,
-                )
-                result = run_simulation(
-                    model_path,
-                    checkpoint,
-                    amplitude_pu,
-                    run_prefix,
-                )
-                writer.writerow(result)
-                log_file.flush()
-                print(
-                    "  Acomodação: "
-                    f"{result['settling_time_ms']:.3f} ms; ripple médio: "
-                    f"{result['ripple_mean_percent']:.4f}% ± "
-                    f"{result['ripple_max_deviation_percent']:.4f}%; "
-                    f"desvio máximo da corrente filtrada: "
-                    f"{result['circulating_filtered_max_deviation_pu']:.6f} p.u.",
-                    f"; THD-F médio das fases: "
-                    f"{result['load_current_thd_mean_percent']:.4f}%",
-                    flush=True,
-                )
 
         for amplitude_pu in REFERENCE_AMPLITUDES_PU:
             run_prefix = (
@@ -684,6 +674,49 @@ def main():
                 f"{result['load_current_thd_mean_percent']:.4f}%",
                 flush=True,
             )
+
+        for configured_path in MODEL_PATHS:
+            model_path = configured_path
+            if not model_path.is_absolute():
+                model_path = PROJECT_DIRECTORY / model_path
+            if not model_path.is_file():
+                raise FileNotFoundError(f"Modelo não encontrado: {model_path}")
+            if model_path == classical_model_path:
+                checkpoint = classical_checkpoint.copy()
+            else:
+                checkpoint = torch.load(
+                    model_path, map_location="cpu", weights_only=False
+                )
+                if USE_MAIN_ELECTRICAL_PARAMETERS:
+                    checkpoint = apply_main_electrical_parameters(checkpoint)
+
+            for amplitude_pu in REFERENCE_AMPLITUDES_PU:
+                run_prefix = (
+                    f"{timestamp}_{model_path.stem}_amp_{str(amplitude_pu).replace('.', 'p')}pu"
+                )
+                print(
+                    f"Simulando {model_path.name} com referência {amplitude_pu:.1f} p.u.",
+                    flush=True,
+                )
+                result = run_simulation(
+                    model_path,
+                    checkpoint,
+                    amplitude_pu,
+                    run_prefix,
+                )
+                writer.writerow(result)
+                log_file.flush()
+                print(
+                    "  Acomodação: "
+                    f"{result['settling_time_ms']:.3f} ms; ripple médio: "
+                    f"{result['ripple_mean_percent']:.4f}% ± "
+                    f"{result['ripple_max_deviation_percent']:.4f}%; "
+                    f"desvio máximo da corrente filtrada: "
+                    f"{result['circulating_filtered_max_deviation_pu']:.6f} p.u.",
+                    f"; THD-F médio das fases: "
+                    f"{result['load_current_thd_mean_percent']:.4f}%",
+                    flush=True,
+                )
 
     markdown_path = convert_csv_to_markdown(log_path)
     print(f"Métricas registradas em {log_path}", flush=True)
