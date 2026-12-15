@@ -1,0 +1,9 @@
+*/__pycache__
+*.md
+*.pt
+/__pycache__
+*.png
+logs/*
+*.pdf
+*.csv
+*.rar
