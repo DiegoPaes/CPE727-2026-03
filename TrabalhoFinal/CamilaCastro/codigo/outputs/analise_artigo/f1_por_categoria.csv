@@ -1,0 +1,5 @@
+categoria,BERTimbau,BiLSTM,Regressao_Logistica
+Poder,0.9413,0.9057,0.9585
+Mercado,0.9311,0.8857,0.9488
+Esporte,0.9876,0.9542,0.9899
+Mundo,0.9431,0.9113,0.9669
