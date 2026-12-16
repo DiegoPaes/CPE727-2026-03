@@ -1,0 +1,3 @@
+# Preserva os hashes SHA-256 dos manifestos e relatórios arquivados.
+*.csv -text
+*.json -text

@@ -1,0 +1,15 @@
+__pycache__/
+*.py[cod]
+.ipynb_checkpoints/
+.venv/
+dados/
+06_Resultados/
+*.pt
+*.pth
+*.joblib
+*.pkl
+*.npy
+*.npz
+*.sigmf-data
+dados_referencia/
+resultados_referencia/
