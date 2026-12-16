@@ -1,5 +1,6 @@
 """Run inference validation for configured MMC models and reference levels."""
 
+import argparse
 import csv
 from datetime import datetime
 from pathlib import Path
@@ -610,9 +611,10 @@ def run_simulation(
     }
 
 
-def main():
+def main(model_paths=None):
     """Run every configured model at both reference amplitudes and log results."""
-    if not MODEL_PATHS:
+    configured_model_paths = MODEL_PATHS if model_paths is None else model_paths
+    if not configured_model_paths:
         raise ValueError("Configure ao menos um caminho em MODEL_PATHS")
 
     torch.set_num_threads(1)
@@ -629,7 +631,7 @@ def main():
         "load_current_thd_mean_percent",
     ]
 
-    classical_model_path = MODEL_PATHS[0]
+    classical_model_path = Path(configured_model_paths[0])
     if not classical_model_path.is_absolute():
         classical_model_path = PROJECT_DIRECTORY / classical_model_path
     if not classical_model_path.is_file():
@@ -675,7 +677,7 @@ def main():
                 flush=True,
             )
 
-        for configured_path in MODEL_PATHS:
+        for configured_path in configured_model_paths:
             model_path = configured_path
             if not model_path.is_absolute():
                 model_path = PROJECT_DIRECTORY / model_path
@@ -724,4 +726,12 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "model_paths",
+        nargs="*",
+        type=Path,
+        help="Checkpoint paths; defaults to MODEL_PATHS when omitted.",
+    )
+    arguments = parser.parse_args()
+    main(arguments.model_paths or None)

@@ -22,11 +22,13 @@ Pipeline executed by ``python main.py``:
    simulation time.
 """
 
+import argparse
 from contextlib import redirect_stderr, redirect_stdout
 import copy
 from datetime import datetime
 from pathlib import Path
 import random
+import re
 import sys
 import traceback
 from time import monotonic
@@ -199,6 +201,26 @@ CHECKPOINT_INTERVAL = 100  # cada checkpoint ocupa cerca de 9 MB
 LOG_INTERVAL = 10
 EARLY_STOPPING_REWARD_THRESHOLD = -2e-4
 EARLY_STOPPING_COST_THRESHOLD = 1e-4
+TRAINING_PROFILES = {
+    "model1": {
+        "weight_decay": 0.0,
+        "autoencoder_enabled": False,
+        "early_stopping_reward_threshold": None,
+        "early_stopping_cost_threshold": None,
+    },
+    "model2": {
+        "weight_decay": 1e-3,
+        "autoencoder_enabled": False,
+        "early_stopping_reward_threshold": 2e-4,
+        "early_stopping_cost_threshold": 1e-4,
+    },
+    "model3": {
+        "weight_decay": 1e-3,
+        "autoencoder_enabled": True,
+        "early_stopping_reward_threshold": 2e-4,
+        "early_stopping_cost_threshold": 1e-4,
+    },
+}
 ROLLOUT_LOG_INTERVAL = 0
 MINIBATCH_LOG_INTERVAL = 0
 # Avaliacao deterministica periodica com os capacitores partindo de 800 V
@@ -1414,8 +1436,17 @@ def run_imitation_stage(training_env, actor, critics):
     return model_path
 
 
-def main():
-    """Pretrain by imitation, fine-tune with PPO-EAL, save, and validate."""
+def main(profile_name="model3", run_id=None):
+    """Train one configured profile, save it, and validate the best actor."""
+    if profile_name not in TRAINING_PROFILES:
+        raise ValueError(f"Unknown training profile: {profile_name}")
+    if run_id is not None and not re.fullmatch(r"[A-Za-z0-9_-]+", run_id):
+        raise ValueError("run_id may contain only letters, digits, '_' and '-'")
+    profile = TRAINING_PROFILES[profile_name]
+    PPO_HYPERPARAMETERS["weight_decay"] = profile["weight_decay"]
+    AUTOENCODER_SETTINGS["enabled"] = profile["autoencoder_enabled"]
+    model_suffix = f"_{run_id}" if run_id else ""
+
     start_time = monotonic()
     torch.set_num_threads(TORCH_NUM_THREADS)
     set_random_seed(SEED)
@@ -1536,12 +1567,16 @@ def main():
         minibatch_log_interval=MINIBATCH_LOG_INTERVAL,
         iteration_callback=evaluate_during_training,
         time_budget_seconds=ppo_time_budget,
-        early_stopping_reward_threshold=EARLY_STOPPING_REWARD_THRESHOLD,
-        early_stopping_cost_threshold=EARLY_STOPPING_COST_THRESHOLD,
+        early_stopping_reward_threshold=(
+            profile["early_stopping_reward_threshold"]
+        ),
+        early_stopping_cost_threshold=(profile["early_stopping_cost_threshold"]),
     )
 
     last_path = save_trained_network(
-        trainer, completed_iterations=len(history), suffix="_ultima_iteracao"
+        trainer,
+        completed_iterations=len(history),
+        suffix=f"_ultima_iteracao{model_suffix}",
     )
     print(f"Rede da última iteração salva em: {last_path}")
     trainer.actor.load_state_dict(tracker.actor_state)
@@ -1549,7 +1584,9 @@ def main():
     model_path = save_trained_network(
         trainer,
         completed_iterations=len(history),
+        suffix=model_suffix,
         extra={
+            "training_profile": profile_name,
             "best_iteration": tracker.iteration,
             "best_evaluation": tracker.evaluation,
         },
@@ -1578,4 +1615,16 @@ def main():
 
 
 if __name__ == "__main__":
-    run_with_logging(main)
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--profile",
+        choices=tuple(TRAINING_PROFILES),
+        default="model3",
+        help="Training configuration to use (default: model3).",
+    )
+    parser.add_argument(
+        "--run-id",
+        help="Optional identifier appended to the saved checkpoint names.",
+    )
+    arguments = parser.parse_args()
+    run_with_logging(lambda: main(arguments.profile, arguments.run_id))
