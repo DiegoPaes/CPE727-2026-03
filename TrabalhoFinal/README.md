@@ -17,6 +17,7 @@ A pasta deve se chamar `NomeSobrenome`:
 | João Silva       | `JoaoSilva`      |
 | Ana Beatriz Souza | `AnaSouza`      |
 | Pedro Conceição  | `PedroConceicao` |
+| Matheus Sotero   | `MatheusSotero`  |
 
 ---
 
