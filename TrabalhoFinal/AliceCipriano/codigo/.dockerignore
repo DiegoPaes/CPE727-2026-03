@@ -1,0 +1,4 @@
+__pycache__/
+.ipynb_checkpoints/
+dados/
+saida_simulacao_phi/
