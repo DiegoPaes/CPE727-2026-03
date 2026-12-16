@@ -15,8 +15,8 @@ Este pacote acompanha `../artigo.pdf` e `../apresentacao.pdf`. O trabalho invest
 | `02_Investigacao_Rotulos/` | Investigação de sobreposição espectral, isolamento e recomposição de sinais, controles de artefatos. |
 | `03_Preparacao_Dataset/` | Lote piloto, preservação, redução dimensional, controles negativos, inventário, partições, geração e auditoria do dataset. |
 | `04_Modelos_Deep_Learning/` | Carregador D1, arquiteturas, treinamento, controles e experimentos E1, E2, E3. |
-| `dados_referencia/` | Manifestos leves, inventário, decisões da curadoria e hashes da execução original. **Não contém amostras I/Q ou espectrogramas.** |
-| `resultados_referencia/` | Relatórios CSV/JSON originais, históricos de loss de E1 e figuras metodológicas arquivadas. Sem pesos. |
+| `dados_referencia/` | Manifestos, inventário, decisões da curadoria e hashes da execução original. Arquivos disponibilizados separadamene do repositório GitHub. |
+| `resultados_referencia/` | Relatórios CSV/JSON originais, históricos de loss de E1 e figuras metodológicas. Arquivos disponibilizados separadamene do repositório GitHub. |
 | `reproduzir.py` | Interface para validação, preparação, treino, avaliação e geração de figuras. |
 | `gerar_figuras.py` | Gráficos, matrizes de confusão e tabelas extraídos dos relatórios por semente. |
 | `Dockerfile`, `requirements.txt` | Ambiente CPU com versões explícitas das dependências. |
@@ -45,13 +45,15 @@ codigo/
 
 Os nomes de todas as 1.792 capturas empregadas na geração dos espectrogramas estão em `dados_referencia/06E2_particionamento_dataset/manifesto_dataset.csv` (coluna `arquivo`); o inventário contém as 1.920 capturas da distribuição. O arquivo processado X.npy é uma matriz NumPy float32 de dimensões (2240, 64, 2398), aproximadamente 1,38 GB (decimal). A curadoria exclui logicamente sete amostras de treino, mantendo os índices físicos do X e 2.233 exemplos utilizáveis. Não renumere, não reorganize e não substitua X por uma matriz cujas amostras estejam em outra ordem.
 
-**Download direto de X.npy (opcional):** [INSERIR AQUI O LINK COMPARTILHÁVEL PARA O X.npy ORIGINAL, quando disponibilizado pelo autor]. No momento, não há link direto fornecido. É possível gerar o arquivo a partir dos dados originais, conforme seção 4. Se o autor disponibilizar X.npy, baixe-o para a pasta acima e use a verificação de hashes, que valida cada amostra em relação ao manifesto original.
+**Arquivo processado  X.npy:** Não integra o repositório GitHub devido ao seu volume. Pode ser gerado localmente a partir dos dados originais, conforme descrito na seção 4, ou disponibilizado separadamente pelo autor. Após sua obtenção, utilize a verificação de hashes para validar a integridade das amostras.
+
+**Arquivos auxiliares de referência:** as pastas `dados_referencia/`e `resultados_referencia/`não integram o repositório GitHub. Deverão ser obtidas separadamente e extraídas diretamente na pasta `codigo/`, antes da construção da imagem docker e da execução dos procedimentos de reprodução. 
 
 Não faça commit de `dados/`, checkpoints, arquivos I/Q ou novos resultados volumosos. As variáveis de ambiente opcionais `GENESYS_ROOT` e `GENESYS_PROCESSADOS` permitem indicar outros diretórios; se utilizar Docker, devem apontar para diretórios acessíveis **dentro do contêiner**.
 
 ## 3. Ambiente e construção da imagem Docker
 
-Requer Docker Engine ou Docker Desktop em modo contêiner Linux. Execute os comandos de dentro de `TrabalhosFinais/ThalesRaia/codigo/`.
+Requer Docker Engine ou Docker Desktop em modo contêiner Linux. Execute os comandos de dentro de `TrabalhoFinal/ThalesRaia/codigo/`.
 
 Linux/macOS (bash):
 
@@ -195,7 +197,7 @@ A referência arquivada apresenta (acurácia balanceada média, cinco sementes):
 
 Em E2, RF-Estatístico perde 19,375 e 20,000 pontos percentuais no teste alvo em relação ao teste de referência; as redes mantêm desempenho elevado. Consulte o artigo para os demais resultados e suas limitações. Resultados próximos de 100% são específicos às condições, classes, pré-processamento e partições do estudo, não garantem desempenho em outra base ou aquisição independente.
 
-A integridade dos 11 manifestos de curadoria e das três fontes originais pode ser confirmada sem dados volumosos:
+Após a obtenção e a extração dos arquivos auxiliares de referência, a integridade dos 11 manifestos de curadoria e das 3 fontes originais pode ser confirmada sem a necessidade de baixar os dados brutos de RF:
 
 ```bash
 docker run --rm cpe727-thalesraia python reproduzir.py verificar --somente-manifestos
