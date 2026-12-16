@@ -1,0 +1,119 @@
+k                                        5         20        100       500
+dataset      mode model                                                   
+dermamnist_c ft   dino_in1k         53.2±4.1  67.2±5.4  78.0±2.3  86.0±1.1
+                  dinov2            49.5±4.7  68.3±4.6  79.8±1.1  85.1±1.0
+                  mae_cont          47.3±8.5  66.1±3.1  77.9±1.6  86.4±0.8
+                  mae_in1k          47.7±7.9  63.6±3.0  77.6±2.3  82.4±1.7
+                  resnet18_scratch  29.1±3.0  45.3±9.3  61.8±2.1  66.2±1.4
+                  resnet50_sup      44.7±5.0  59.8±3.5  73.5±2.1  79.8±1.2
+                  resnet50_sup+reg  42.6±5.8  58.9±4.1  73.9±1.6  73.2±1.0
+             knn  dino_in1k         38.3±4.4  47.7±1.3  55.9±3.4  36.6±0.0
+                  dino_in1k_cm      38.3±3.6  48.2±3.4  55.2±3.6  36.9±0.0
+                  dinov2            32.5±6.2  40.1±2.3  48.9±3.0  30.4±0.0
+                  dinov2_cm         34.4±6.8  39.2±3.2  48.2±2.7  31.4±0.0
+                  mae_cont          28.9±2.6  37.2±4.5  46.0±3.7  29.8±0.0
+                  mae_in1k          29.0±2.3  40.7±3.8  46.3±3.4  28.1±0.0
+                  resnet50_sup      30.9±4.0  35.1±6.3  43.2±2.6  30.6±0.0
+             lp   dino_in1k         48.5±4.8  61.6±5.4  72.5±2.2  69.9±0.0
+                  dino_in1k_cm      46.7±5.0  60.2±3.4  74.1±1.9  63.9±0.0
+                  dinov2            43.6±6.4  56.9±3.3  69.8±2.6  73.8±0.0
+                  dinov2_cm         42.5±4.1  56.6±3.4  67.7±1.3  68.7±0.0
+                  mae_cont          46.2±5.7  56.9±4.3  72.6±1.5  70.2±0.0
+                  mae_in1k          42.9±7.1  53.9±4.9  65.6±3.3  67.5±0.0
+                  resnet50_sup      32.2±6.2  44.0±3.7  58.3±1.7  55.9±0.0
+eurosat      ft   dino_in1k         82.0±1.6  91.5±0.8  96.6±0.2  98.3±0.1
+                  dinov2            82.3±2.6  90.2±1.4  96.6±0.4  98.1±0.2
+                  mae_cont          80.2±3.0  90.8±1.4  96.2±0.1  97.9±0.3
+                  mae_in1k          69.8±2.3  87.7±1.0  95.3±0.4  97.6±0.2
+                  resnet18_scratch  49.3±2.8  68.4±2.1  85.5±1.1  92.7±0.6
+                  resnet50_sup      71.5±3.6  85.7±0.9  95.2±0.3  97.8±0.1
+                  resnet50_sup+reg  75.9±2.4  88.6±0.6  96.2±0.5  97.4±0.2
+             knn  dino_in1k         71.2±3.8  83.4±1.3  89.7±0.4  93.2±0.2
+                  dino_in1k_cm      70.3±4.2  82.9±1.4  89.5±0.4  93.1±0.2
+                  dinov2            58.8±6.9  72.1±2.4  84.1±1.2  88.6±0.5
+                  dinov2_cm         61.9±6.9  73.8±2.1  85.8±1.0  89.7±0.3
+                  mae_cont          48.4±3.1  60.0±0.9  76.6±0.5  86.6±0.2
+                  mae_in1k          49.1±1.9  62.7±1.2  76.6±0.9  84.5±0.3
+                  resnet50_sup      65.2±3.9  75.2±1.3  83.9±0.4  89.0±0.1
+                  ssl4eo_moco       63.9±0.9  76.8±2.5  85.3±0.6  90.3±0.2
+             lp   dino_in1k         85.5±1.2  92.3±0.5  95.3±0.3  96.9±0.1
+                  dino_in1k_cm      85.9±1.2  93.1±0.6  96.2±0.3  97.5±0.1
+                  dinov2            76.6±2.0  87.6±0.4  92.8±0.3  95.1±0.2
+                  dinov2_cm         79.1±1.5  89.4±0.5  93.9±0.3  96.0±0.1
+                  mae_cont          89.8±1.2  94.3±0.6  97.0±0.2  97.8±0.1
+                  mae_in1k          75.0±2.1  85.6±1.1  92.1±0.3  95.3±0.3
+                  resnet50_sup      71.5±1.4  85.0±1.1  92.1±0.3  94.4±0.1
+                  ssl4eo_moco       78.3±0.7  88.3±1.3  93.4±0.3  95.8±0.1
+comparison      dataset mode   k         a  diff    lo   hi           ci
+        C1      eurosat   lp   5  mae_cont  14.8  12.2 17.4 t (sementes)
+        C1      eurosat   lp  20  mae_cont   8.6   7.4  9.9 t (sementes)
+        C1      eurosat   lp 100  mae_cont   4.8   4.3  5.4 t (sementes)
+        C1      eurosat   lp 500  mae_cont   2.5   2.0  3.0 t (sementes)
+        C2      eurosat   lp   5  mae_in1k -10.4 -13.4 -7.5 t (sementes)
+        C2      eurosat   lp  20  mae_in1k  -6.6  -8.0 -5.2 t (sementes)
+        C2      eurosat   lp 100  mae_in1k  -3.2  -3.3 -3.0 t (sementes)
+        C2      eurosat   lp 500  mae_in1k  -1.6  -1.9 -1.3 t (sementes)
+        C3      eurosat   lp   5    dinov2  -8.9 -10.5 -7.2 t (sementes)
+        C3      eurosat   lp  20    dinov2  -4.6  -5.3 -4.0 t (sementes)
+        C3      eurosat   lp 100    dinov2  -2.4  -2.8 -2.1 t (sementes)
+        C3      eurosat   lp 500    dinov2  -1.9  -2.2 -1.6 t (sementes)
+        C4      eurosat   lp   5  mae_cont  18.4  16.9 19.8 t (sementes)
+        C4      eurosat   lp  20  mae_cont   9.3   7.6 10.9 t (sementes)
+        C4      eurosat   lp 100  mae_cont   4.9   4.3  5.5 t (sementes)
+        C4      eurosat   lp 500  mae_cont   3.4   3.3  3.6 t (sementes)
+        C1      eurosat   ft   5  mae_cont  10.4   9.4 11.3 t (sementes)
+        C1      eurosat   ft  20  mae_cont   3.1   1.8  4.4 t (sementes)
+        C1      eurosat   ft 100  mae_cont   0.9   0.5  1.3 t (sementes)
+        C1      eurosat   ft 500  mae_cont   0.3  -0.0  0.5 t (sementes)
+        C2      eurosat   ft   5  mae_in1k -12.2 -14.9 -9.4 t (sementes)
+        C2      eurosat   ft  20  mae_in1k  -3.8  -4.5 -3.1 t (sementes)
+        C2      eurosat   ft 100  mae_in1k  -1.3  -1.7 -0.8 t (sementes)
+        C2      eurosat   ft 500  mae_in1k  -0.6  -0.9 -0.3 t (sementes)
+        C3      eurosat   ft   5    dinov2   0.3  -4.5  5.2 t (sementes)
+        C3      eurosat   ft  20    dinov2  -1.3  -2.5 -0.1 t (sementes)
+        C3      eurosat   ft 100    dinov2   0.0  -0.5  0.6 t (sementes)
+        C3      eurosat   ft 500    dinov2  -0.2  -0.4  0.1 t (sementes)
+        C4      eurosat   ft   5 dino_in1k  10.5   7.4 13.6 t (sementes)
+        C4      eurosat   ft  20 dino_in1k   5.8   4.6  7.0 t (sementes)
+        C4      eurosat   ft 100 dino_in1k   1.4   0.9  1.9 t (sementes)
+        C4      eurosat   ft 500 dino_in1k   0.4   0.2  0.7 t (sementes)
+        C1 dermamnist_c   lp   5  mae_cont   3.3  -3.7 10.4 t (sementes)
+        C1 dermamnist_c   lp  20  mae_cont   2.9  -3.6  9.4 t (sementes)
+        C1 dermamnist_c   lp 100  mae_cont   7.0   1.6 12.3 t (sementes)
+        C1 dermamnist_c   lp 500  mae_cont   2.7  -4.7  9.5    bootstrap
+        C2 dermamnist_c   lp   5  mae_in1k  -5.6  -9.8 -1.4 t (sementes)
+        C2 dermamnist_c   lp  20  mae_in1k  -7.6 -14.9 -0.4 t (sementes)
+        C2 dermamnist_c   lp 100  mae_in1k  -6.9 -13.3 -0.4 t (sementes)
+        C2 dermamnist_c   lp 500  mae_in1k  -2.4  -9.6  5.1    bootstrap
+        C3 dermamnist_c   lp   5    dinov2  -4.9 -13.9  4.2 t (sementes)
+        C3 dermamnist_c   lp  20    dinov2  -4.7 -13.1  3.8 t (sementes)
+        C3 dermamnist_c   lp 100    dinov2  -2.7  -6.7  1.3 t (sementes)
+        C3 dermamnist_c   lp 500    dinov2   3.9  -5.7 13.3    bootstrap
+        C4 dermamnist_c   lp   5 dino_in1k  16.3  11.5 21.2 t (sementes)
+        C4 dermamnist_c   lp  20 dino_in1k  17.6  13.5 21.7 t (sementes)
+        C4 dermamnist_c   lp 100 dino_in1k  14.2  11.3 17.1 t (sementes)
+        C4 dermamnist_c   lp 500 dino_in1k  14.0   7.1 21.2    bootstrap
+        C1 dermamnist_c   ft   5  mae_cont  -0.4  -3.7  2.9 t (sementes)
+        C1 dermamnist_c   ft  20  mae_cont   2.6  -0.8  5.9 t (sementes)
+        C1 dermamnist_c   ft 100  mae_cont   0.3  -1.8  2.4 t (sementes)
+        C1 dermamnist_c   ft 500  mae_cont   3.9   2.1  5.7 t (sementes)
+        C2 dermamnist_c   ft   5  mae_in1k  -5.5 -13.1  2.0 t (sementes)
+        C2 dermamnist_c   ft  20  mae_in1k  -3.7  -6.8 -0.6 t (sementes)
+        C2 dermamnist_c   ft 100  mae_in1k  -0.5  -3.6  2.6 t (sementes)
+        C2 dermamnist_c   ft 500  mae_in1k  -3.6  -6.3 -0.8 t (sementes)
+        C3 dermamnist_c   ft   5    dinov2  -3.7  -9.6  2.2 t (sementes)
+        C3 dermamnist_c   ft  20    dinov2   1.1  -1.7  3.9 t (sementes)
+        C3 dermamnist_c   ft 100    dinov2   1.7  -0.1  3.6 t (sementes)
+        C3 dermamnist_c   ft 500    dinov2  -0.9  -3.2  1.5 t (sementes)
+        C4 dermamnist_c   ft   5 dino_in1k   8.5  -1.7 18.6 t (sementes)
+        C4 dermamnist_c   ft  20 dino_in1k   7.4   4.6 10.3 t (sementes)
+        C4 dermamnist_c   ft 100 dino_in1k   4.5   0.7  8.4 t (sementes)
+        C4 dermamnist_c   ft 500 dino_in1k   6.2   4.2  8.2 t (sementes)
+           model  akiec  bcc  bkl    df  mel   nv  vasc                       support
+       dino_in1k   68.6 86.4 81.3  97.5 71.4 96.8 100.0 [35, 44, 105, 8, 70, 948, 17]
+          dinov2   64.6 88.2 78.3  97.5 76.0 96.1  95.3 [35, 44, 105, 8, 70, 948, 17]
+        mae_cont   68.6 85.5 81.9 100.0 76.9 96.4  95.3 [35, 44, 105, 8, 70, 948, 17]
+        mae_in1k   60.6 81.8 76.8  90.0 77.4 95.2  95.3 [35, 44, 105, 8, 70, 948, 17]
+resnet18_scratch   54.3 60.9 51.4  77.5 52.3 77.7  89.4 [35, 44, 105, 8, 70, 948, 17]
+resnet50_sup+reg   54.9 81.8 68.4 100.0 57.4 51.1  98.8 [35, 44, 105, 8, 70, 948, 17]
+    resnet50_sup   61.1 77.7 79.0  90.0 70.9 92.6  87.1 [35, 44, 105, 8, 70, 948, 17]

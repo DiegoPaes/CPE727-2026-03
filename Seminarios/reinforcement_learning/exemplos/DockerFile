@@ -1,0 +1,18 @@
+# Ambiente para rodar o codigos.ipynb (PyTorch em CPU + Jupyter) e abrir as páginas HTML
+#
+#   docker build -f DockerFile -t rl-exemplos .
+#   docker run --rm -p 8888:8888 -p 8000:8000 rl-exemplos
+#
+# Notebook: abrir o link http://127.0.0.1:8888/... que aparece no terminal.
+# Páginas HTML: http://127.0.0.1:8000/gridworld_simples.html e http://127.0.0.1:8000/gridworld.html
+
+FROM python:3.12-slim
+
+RUN pip install --no-cache-dir torch --index-url https://download.pytorch.org/whl/cpu && \
+    pip install --no-cache-dir numpy matplotlib jupyter
+
+WORKDIR /exemplos
+COPY codigos.ipynb libs.py gridworld_simples.html gridworld.html ./
+
+EXPOSE 8888 8000
+CMD ["sh", "-c", "python -m http.server 8000 --bind 0.0.0.0 & exec jupyter notebook --ip=0.0.0.0 --port=8888 --no-browser --allow-root"]

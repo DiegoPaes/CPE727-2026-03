@@ -1,0 +1,4 @@
+experimento,acc_validacao,f1_macro_validacao,treino_min,validacao_min,pico_gpu_gb
+norberto-longo,0.9673377328543982,0.9680913930217593,23.89,1.88,17.2
+norberto-128,0.9649987469718486,0.9657457831832256,20.43,1.54,2.94
+bertimbau-hierarquico,0.9636621836103918,0.9644480311639865,19.17,0.88,2.45

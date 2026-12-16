@@ -1,0 +1,14 @@
+# Ícones MDI usados na apresentação (um por linha, kebab-case).
+# Depois de editar: python3 tools/mdi_icons.py
+satellite-variant         # EuroSAT
+microscope                # DermaMNIST-C
+database                  # dados de pré-treino
+school-outline            # objetivo
+arrow-expand-all          # escala
+tag-outline               # rótulos
+help-circle-outline       # pergunta
+check-circle-outline      # confirmado
+close-circle-outline      # refutado
+alert-circle-outline      # ressalva
+clock-outline             # custo
+chip                      # GPU

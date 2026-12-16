@@ -1,0 +1,65 @@
+comparison,desc,dataset,mode,k,a,b,diff,lo,hi,n,deterministic,ci,diff10,lo10,hi10
+C1,dados do domínio (MAE continuado − Controle A),eurosat,lp,5,mae_cont,mae_in1k,14.806339363523431,12.242839395089305,17.369839331957557,5,False,t (sementes),,,
+C1,dados do domínio (MAE continuado − Controle A),eurosat,lp,20,mae_cont,mae_in1k,8.632255834293806,7.381768143599955,9.882743524987657,5,False,t (sementes),,,
+C1,dados do domínio (MAE continuado − Controle A),eurosat,lp,100,mae_cont,mae_in1k,4.847880134851927,4.269728052988094,5.42603221671576,5,False,t (sementes),,,
+C1,dados do domínio (MAE continuado − Controle A),eurosat,lp,500,mae_cont,mae_in1k,2.530578365747678,2.0311810282122655,3.0299757032830907,5,False,t (sementes),,,
+C2,"objetivo, dado fixo (MAE − DINO, ImageNet-1k)",eurosat,lp,5,mae_in1k,dino_in1k,-10.441215509160457,-13.413747835734348,-7.468683182586567,5,False,t (sementes),,,
+C2,"objetivo, dado fixo (MAE − DINO, ImageNet-1k)",eurosat,lp,20,mae_in1k,dino_in1k,-6.615668922384392,-8.001477483621061,-5.229860361147724,5,False,t (sementes),,,
+C2,"objetivo, dado fixo (MAE − DINO, ImageNet-1k)",eurosat,lp,100,mae_in1k,dino_in1k,-3.179153833519115,-3.3147999174204936,-3.0435077496177363,5,False,t (sementes),,,
+C2,"objetivo, dado fixo (MAE − DINO, ImageNet-1k)",eurosat,lp,500,mae_in1k,dino_in1k,-1.625066154717669,-1.937515210459896,-1.312617098975442,5,False,t (sementes),,,
+C3,escala (DINOv2 − DINO),eurosat,lp,5,dinov2,dino_in1k,-8.871301697088109,-10.54335991505811,-7.199243479118108,5,False,t (sementes),,,
+C3,escala (DINOv2 − DINO),eurosat,lp,20,dinov2,dino_in1k,-4.641699192281319,-5.311281181686488,-3.97211720287615,5,False,t (sementes),,,
+C3,escala (DINOv2 − DINO),eurosat,lp,100,dinov2,dino_in1k,-2.448722958154419,-2.8080460500656295,-2.0893998662432085,5,False,t (sementes),,,
+C3,escala (DINOv2 − DINO),eurosat,lp,500,dinov2,dino_in1k,-1.8870725168031033,-2.172667222583418,-1.6014778110227885,5,False,t (sementes),,,
+C4,melhor ViT SSL − ResNet-50 supervisionada,eurosat,lp,5,mae_cont,resnet50_sup,18.37412561386593,16.90111737508152,19.847133852650344,5,False,t (sementes),,,
+C4,melhor ViT SSL − ResNet-50 supervisionada,eurosat,lp,20,mae_cont,resnet50_sup,9.28724279589225,7.625370447800105,10.949115143984397,5,False,t (sementes),,,
+C4,melhor ViT SSL − ResNet-50 supervisionada,eurosat,lp,100,mae_cont,resnet50_sup,4.896804289165688,4.305000757540178,5.488607820791199,5,False,t (sementes),,,
+C4,melhor ViT SSL − ResNet-50 supervisionada,eurosat,lp,500,mae_cont,resnet50_sup,3.440634218004128,3.288114608149194,3.593153827859062,5,False,t (sementes),,,
+C1,dados do domínio (MAE continuado − Controle A),eurosat,ft,5,mae_cont,mae_in1k,10.384289011313228,9.424999518970424,11.343578503656033,5,False,t (sementes),,,
+C1,dados do domínio (MAE continuado − Controle A),eurosat,ft,20,mae_cont,mae_in1k,3.088601845700081,1.7945291704366018,4.38267452096356,5,False,t (sementes),,,
+C1,dados do domínio (MAE continuado − Controle A),eurosat,ft,100,mae_cont,mae_in1k,0.8912315604557254,0.4666627449734528,1.315800375937998,5,False,t (sementes),,,
+C1,dados do domínio (MAE continuado − Controle A),eurosat,ft,500,mae_cont,mae_in1k,0.2542150922783626,-0.0006409559650583097,0.5090711405217835,5,False,t (sementes),,,
+C2,"objetivo, dado fixo (MAE − DINO, ImageNet-1k)",eurosat,ft,5,mae_in1k,dino_in1k,-12.18457317332144,-14.947224934809132,-9.421921411833747,5,False,t (sementes),,,
+C2,"objetivo, dado fixo (MAE − DINO, ImageNet-1k)",eurosat,ft,20,mae_in1k,dino_in1k,-3.827791677601698,-4.522310468877523,-3.133272886325873,5,False,t (sementes),,,
+C2,"objetivo, dado fixo (MAE − DINO, ImageNet-1k)",eurosat,ft,100,mae_in1k,dino_in1k,-1.2652396465744853,-1.7045656087009697,-0.8259136844480008,5,False,t (sementes),,,
+C2,"objetivo, dado fixo (MAE − DINO, ImageNet-1k)",eurosat,ft,500,mae_in1k,dino_in1k,-0.6079453764213771,-0.8873710216573685,-0.32851973118538585,5,False,t (sementes),,,
+C3,escala (DINOv2 − DINO),eurosat,ft,5,dinov2,dino_in1k,0.3292448724004827,-4.508974817595371,5.1674645623963364,5,False,t (sementes),,,
+C3,escala (DINOv2 − DINO),eurosat,ft,20,dinov2,dino_in1k,-1.307555281826831,-2.4721652647812524,-0.1429452988724098,5,False,t (sementes),,,
+C3,escala (DINOv2 − DINO),eurosat,ft,100,dinov2,dino_in1k,0.02366047006310712,-0.5072956635513245,0.5546166036775387,5,False,t (sementes),,,
+C3,escala (DINOv2 − DINO),eurosat,ft,500,dinov2,dino_in1k,-0.1780433377572721,-0.4255071020091243,0.06942042649458008,5,False,t (sementes),,,
+C4,melhor ViT SSL − ResNet-50 supervisionada,eurosat,ft,5,dino_in1k,resnet50_sup,10.488857107779685,7.408949073349142,13.568765142210228,5,False,t (sementes),,,
+C4,melhor ViT SSL − ResNet-50 supervisionada,eurosat,ft,20,dino_in1k,resnet50_sup,5.826326356855115,4.6229775258218035,7.029675187888427,5,False,t (sementes),,,
+C4,melhor ViT SSL − ResNet-50 supervisionada,eurosat,ft,100,dino_in1k,resnet50_sup,1.358070102613731,0.8637823630594037,1.8523578421680582,5,False,t (sementes),,,
+C4,melhor ViT SSL − ResNet-50 supervisionada,eurosat,ft,500,dino_in1k,resnet50_sup,0.40487266842846426,0.15842834335291783,0.6513169935040106,5,False,t (sementes),,,
+C1,dados do domínio (MAE continuado − Controle A),dermamnist_c,lp,5,mae_cont,mae_in1k,3.337379370620513,-3.683363285937285,10.358122027178311,5,False,t (sementes),2.649461395605421,-1.0640888912646536,6.363011682475495
+C1,dados do domínio (MAE continuado − Controle A),dermamnist_c,lp,20,mae_cont,mae_in1k,2.944740612010052,-3.5512004111342463,9.44068163515435,5,False,t (sementes),4.297901669298327,1.2135603905139436,7.382242948082711
+C1,dados do domínio (MAE continuado − Controle A),dermamnist_c,lp,100,mae_cont,mae_in1k,6.980684563814026,1.6281087310442288,12.333260396583823,5,False,t (sementes),,,
+C1,dados do domínio (MAE continuado − Controle A),dermamnist_c,lp,500,mae_cont,mae_in1k,2.7052455044157986,-4.66450844920914,9.516214147244881,5,True,bootstrap,,,
+C2,"objetivo, dado fixo (MAE − DINO, ImageNet-1k)",dermamnist_c,lp,5,mae_in1k,dino_in1k,-5.5988980172045775,-9.752128201804684,-1.445667832604471,5,False,t (sementes),-5.271361363878114,-7.2976467086037795,-3.2450760191524486
+C2,"objetivo, dado fixo (MAE − DINO, ImageNet-1k)",dermamnist_c,lp,20,mae_in1k,dino_in1k,-7.640701620118703,-14.896293730534062,-0.38510950970334523,5,False,t (sementes),-6.586834503651859,-9.73081249892745,-3.442856508376268
+C2,"objetivo, dado fixo (MAE − DINO, ImageNet-1k)",dermamnist_c,lp,100,mae_in1k,dino_in1k,-6.882980810275777,-13.340309561240971,-0.4256520593105835,5,False,t (sementes),,,
+C2,"objetivo, dado fixo (MAE − DINO, ImageNet-1k)",dermamnist_c,lp,500,mae_in1k,dino_in1k,-2.423100425440594,-9.56512576275433,5.072841312825516,5,True,bootstrap,,,
+C3,escala (DINOv2 − DINO),dermamnist_c,lp,5,dinov2,dino_in1k,-4.864922954221963,-13.917788146433953,4.187942237990028,5,False,t (sementes),-4.809084163009277,-9.18038649092701,-0.43778183509154456
+C3,escala (DINOv2 − DINO),dermamnist_c,lp,20,dinov2,dino_in1k,-4.6906976829857365,-13.149742128911615,3.7683467629401433,5,False,t (sementes),-5.823451129588772,-10.001216918667327,-1.6456853405102176
+C3,escala (DINOv2 − DINO),dermamnist_c,lp,100,dinov2,dino_in1k,-2.738940685595297,-6.7485116656909465,1.2706302945003523,5,False,t (sementes),,,
+C3,escala (DINOv2 − DINO),dermamnist_c,lp,500,dinov2,dino_in1k,3.874866402257104,-5.662211131700881,13.25213775595903,5,True,bootstrap,,,
+C4,melhor ViT SSL − ResNet-50 supervisionada,dermamnist_c,lp,5,dino_in1k,resnet50_sup,16.318370846612517,11.459790595378742,21.176951097846292,5,False,t (sementes),15.945681494692234,11.928689031442048,19.96267395794242
+C4,melhor ViT SSL − ResNet-50 supervisionada,dermamnist_c,lp,20,dino_in1k,resnet50_sup,17.603870777309773,13.52532420694887,21.682417347670675,5,False,t (sementes),16.429005664406148,14.49178825454267,18.366223074269627
+C4,melhor ViT SSL − ResNet-50 supervisionada,dermamnist_c,lp,100,dino_in1k,resnet50_sup,14.182326785720042,11.29703537298538,17.067618198454703,5,False,t (sementes),,,
+C4,melhor ViT SSL − ResNet-50 supervisionada,dermamnist_c,lp,500,dino_in1k,resnet50_sup,14.000078742659316,7.121407779840486,21.222389360766208,5,True,bootstrap,,,
+C1,dados do domínio (MAE continuado − Controle A),dermamnist_c,ft,5,mae_cont,mae_in1k,-0.38802126143897886,-3.703361806411258,2.9273192835332997,5,False,t (sementes),0.8765441734806725,-1.5438940097901317,3.2969823567514767
+C1,dados do domínio (MAE continuado − Controle A),dermamnist_c,ft,20,mae_cont,mae_in1k,2.551647126054104,-0.8405833976407253,5.943877649748933,5,False,t (sementes),1.785293634139503,-0.9515134782844146,4.522100746563421
+C1,dados do domínio (MAE continuado − Controle A),dermamnist_c,ft,100,mae_cont,mae_in1k,0.29564253779762906,-1.7860211276832128,2.377306203278471,5,False,t (sementes),,,
+C1,dados do domínio (MAE continuado − Controle A),dermamnist_c,ft,500,mae_cont,mae_in1k,3.9097328229335355,2.0996838711816794,5.719781774685392,5,False,t (sementes),,,
+C2,"objetivo, dado fixo (MAE − DINO, ImageNet-1k)",dermamnist_c,ft,5,mae_in1k,dino_in1k,-5.535688613765413,-13.083369201622666,2.0119919740918393,5,False,t (sementes),-6.520998272726811,-9.992542062020787,-3.0494544834328354
+C2,"objetivo, dado fixo (MAE − DINO, ImageNet-1k)",dermamnist_c,ft,20,mae_in1k,dino_in1k,-3.6828906476284446,-6.805683039083156,-0.5600982561737329,5,False,t (sementes),-3.1158233143660246,-5.60652541288545,-0.6251212158465993
+C2,"objetivo, dado fixo (MAE − DINO, ImageNet-1k)",dermamnist_c,ft,100,mae_in1k,dino_in1k,-0.47727422384373774,-3.5936721559764875,2.639123708289012,5,False,t (sementes),,,
+C2,"objetivo, dado fixo (MAE − DINO, ImageNet-1k)",dermamnist_c,ft,500,mae_in1k,dino_in1k,-3.560877285321484,-6.323675701093723,-0.7980788695492449,5,False,t (sementes),,,
+C3,escala (DINOv2 − DINO),dermamnist_c,ft,5,dinov2,dino_in1k,-3.6954894731195096,-9.554890772271886,2.1639118260328662,5,False,t (sementes),-0.6782361966650857,-4.256796665015692,2.9003242716855206
+C3,escala (DINOv2 − DINO),dermamnist_c,ft,20,dinov2,dino_in1k,1.1141052508460176,-1.721736473023618,3.9499469747156533,5,False,t (sementes),1.4944115736052708,0.01932127567403774,2.9695018715365036
+C3,escala (DINOv2 − DINO),dermamnist_c,ft,100,dinov2,dino_in1k,1.730797267123192,-0.13868083193094516,3.6002753661773292,5,False,t (sementes),,,
+C3,escala (DINOv2 − DINO),dermamnist_c,ft,500,dinov2,dino_in1k,-0.8747692402622675,-3.2146063932762416,1.4650679127517066,5,False,t (sementes),,,
+C4,melhor ViT SSL − ResNet-50 supervisionada,dermamnist_c,ft,5,dino_in1k,resnet50_sup,8.484934365000314,-1.6564123368718828,18.626281066872508,5,False,t (sementes),9.028009017185697,4.004582898663098,14.051435135708296
+C4,melhor ViT SSL − ResNet-50 supervisionada,dermamnist_c,ft,20,dino_in1k,resnet50_sup,7.4077642564505695,4.561596332066465,10.253932180834674,5,False,t (sementes),6.883870924664459,4.880446409868566,8.887295439460352
+C4,melhor ViT SSL − ResNet-50 supervisionada,dermamnist_c,ft,100,dino_in1k,resnet50_sup,4.542139986028941,0.6587838150999032,8.425496156957978,5,False,t (sementes),,,
+C4,melhor ViT SSL − ResNet-50 supervisionada,dermamnist_c,ft,500,dino_in1k,resnet50_sup,6.220067083219938,4.240839491082122,8.199294675357754,5,False,t (sementes),,,

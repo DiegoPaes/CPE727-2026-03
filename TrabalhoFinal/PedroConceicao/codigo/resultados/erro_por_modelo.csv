@@ -1,0 +1,17 @@
+modelo,horizonte,mean,std,count
+linear,mensal,16.4865,7.7564,7
+linear,diario,3.0096,2.2185,165
+mlp,mensal,16.1033,6.9211,7
+mlp,diario,3.0039,2.2175,165
+svr,mensal,16.2983,7.5041,7
+svr,diario,3.0136,2.2208,165
+arvore,mensal,16.1455,7.2451,7
+arvore,diario,3.0058,2.2142,165
+floresta,mensal,15.9748,6.8966,7
+floresta,diario,3.0053,2.2124,165
+lstm,mensal,15.9392,7.2342,7
+lstm,diario,3.008,2.2172,165
+bilstm,mensal,16.3209,8.0648,7
+bilstm,diario,3.0039,2.2153,165
+zero,mensal,15.9742,6.6986,7
+zero,diario,3.006,2.2118,165

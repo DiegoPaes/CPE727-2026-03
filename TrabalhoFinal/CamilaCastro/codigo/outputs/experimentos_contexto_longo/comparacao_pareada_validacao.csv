@@ -1,0 +1,3 @@
+particao,modelo_a,modelo_b,delta_f1_macro_pontos_percentuais,ic_bootstrap_95_inferior_pp,ic_bootstrap_95_superior_pp,bootstrap_amostras
+validacao,norberto-longo,norberto-128,0.2346,-0.0864,0.5247,1000
+validacao,norberto-longo,bertimbau-hierarquico,0.3643,0.0749,0.6515,1000

@@ -1,0 +1,16 @@
+{
+  "mlp": {
+    "tentativas": 20,
+    "arquitetura": "NN5",
+    "alpha": 0.02448529866472293,
+    "learning_rate_init": 0.00011914107433161686,
+    "learning_rate": "constant",
+    "momentum": 0.39303144378945776
+  },
+  "svr": {
+    "tentativas": 20,
+    "C": 0.0015879549246004786,
+    "epsilon": 0.426660760543301,
+    "gamma": 0.002509034345878999
+  }
+}

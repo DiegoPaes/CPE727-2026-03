@@ -1,0 +1,155 @@
+Créditos das imagens de terceiros usadas nos slides
+===================================================
+
+gatos.jpg
+  Título original: "Cats in Dolyna city" (cats on sofa), 2024-12-10
+  Autor: T oshka 333 (Wikimedia Commons, "Own work")
+  Licença: CC BY 4.0 — https://creativecommons.org/licenses/by/4.0
+  Fonte: https://commons.wikimedia.org/wiki/File:Cats_in_Dolyna_city.jpg
+  Arquivo original: 1280×960, sha1 452c4376a2fe205475f4e2f4a99736201cadcad4
+  Atribuição exigida: sim — crédito no slide em que a imagem aparece
+  (e em versões derivadas: caixas, máscaras, imagem sintetizada).
+
+DEXPI Beamer Theme (img/StockSnap_REB7CJXE8C.jpg, img/dexpi_logo.png e .sty)
+  (c) 2026 DEXPI e.V., autor Michael Wiedau — CC BY-SA 4.0
+
+d2l-vgg-block.pdf, d2l-vgg.pdf, d2l-nin-block.pdf, d2l-nin.pdf,
+d2l-inception-block.pdf, d2l-googlenet.pdf  (slide 03)
+  Autores: Zhang, Lipton, Li & Smola — Dive into Deep Learning (d2l.ai)
+  Licença: CC BY-SA 4.0 — https://creativecommons.org/licenses/by-sa/4.0
+  Fonte: https://d2l.ai/_images/{vgg,nin,inception,inception-full-90}.svg
+  Modificação: recortados (viewBox) e convertidos para PDF com cairosvg;
+  vgg.svg e nin.svg sem os títulos originais.
+  Atribuição exigida: sim — crédito no slide 03.
+
+d2l-functionclasses.pdf, d2l-residual-block.pdf  (slide 04)
+  Autores: Zhang, Lipton, Li & Smola — Dive into Deep Learning (d2l.ai), Figuras 8.6.1 e 8.6.2
+  Licença: CC BY-SA 4.0 — https://creativecommons.org/licenses/by-sa/4.0
+  Fonte: https://d2l.ai/_images/{functionclasses,residual-block}.svg
+  Modificação: convertidos para PDF com cairosvg; functionclasses sem as legendas
+  em inglês (rótulos em português no slide); residual-block sem recorte.
+  Atribuição exigida: sim — crédito no slide 04.
+
+aug-original.jpg, aug-recorte.jpg, aug-cores.jpg, aug-randaugment.jpg  (slide 06)
+  Derivados de gatos.jpg (T oshka 333, CC BY 4.0 — ver acima), com as transformações de
+  aumento de dados do torchvision (notebooks/slide05_figuras.py).
+  Atribuição exigida: sim — crédito no slide 06.
+
+eurosat-forest.jpg, eurosat-river.jpg, eurosat-industrial.jpg, eurosat-annualcrop.jpg  (slide 06)
+  Conjunto: EuroSAT (Helber, Bischke, Dengel & Borth, 2019), versão RGB do torchvision
+  Licença: MIT — https://github.com/phelber/EuroSAT ; contém dados Copernicus Sentinel-2 modificados
+  Modificação: imagens 64×64 ampliadas para 224×224 (bicúbica) por notebooks/slide05_figuras.py.
+  Atribuição: citação no rodapé do slide 06.
+
+imagenette-0.jpg … imagenette-9.jpg  (slide 05)
+  Uma imagem por classe da Imagenette (Howard, 2019, fast.ai), subconjunto do ImageNet (Deng et al., 2009): imagens da
+  web, distribuídas para pesquisa; recorte central quadrado por notebooks/slide06_imagenette.py. Uso acadêmico; crédito
+  no rodapé do slide 05.
+
+gatos.jpg com caixas e anchors desenhadas em TikZ  (slides 02, 07, 08–11, 13, 14, 17)
+  Derivados de gatos.jpg (T oshka 333, CC BY 4.0 — ver acima): caixas anotadas à mão,
+  anchors e detecções do nosso SSD (notebooks/slide06_15_deteccao.py).
+  Atribuição exigida: sim — crédito no rodapé de cada slide.
+
+erf-layer2.png, erf-layer3.png, erf-layer4.png  (backup B9)
+  Nossos: receptive field efetivo do SSD treinado (gradiente médio da posição central,
+  256 imagens de teste do Pascal VOC 2007), gerados por notebooks/slide06_15_deteccao.py.
+
+ssd-hard-negatives.png  (slide 14)
+  Derivado de gatos.jpg (T oshka 333, CC BY 4.0 — ver acima): as 5 anchors de fundo de maior perda do nosso SSD
+  (semente 0) na foto, por notebooks/slide06_15_deteccao.py (parte "hardneg").
+  Atribuição exigida: sim — crédito no rodapé do slide.
+
+voc-amostra-0.jpg … voc-amostra-3.jpg  (slide 08)
+  Imagens 000579, 000699, 001263 e 000880 do trainval do Pascal VOC 2007 (Everingham et al., 2010), fotos do Flickr
+  distribuídas pelo VOC para pesquisa; caixas anotadas do VOC desenhadas por notebooks/slide06_15_deteccao.py.
+  Uso acadêmico; crédito no rodapé do slide 08. (000699 tem a marca d'água do autor da foto, mantida.)
+
+voc12-0..2-foto.jpg, voc12-0..2-rotulo.png  (slide 19)
+  Imagens 2007_000063, 2007_000584 e 2007_001825 do treino do Pascal VOC 2012 (Everingham et al., 2010; Flickr, uso
+  acadêmico) e os rótulos de segmentação do VOC coloridos, por notebooks/slide19_23_segmentacao.py.
+
+seg-perda-foto.jpg, seg-perda-rotulo.png, seg-perda-previsto.png, seg-perda-mapa.png, seg-borda.png  (slide 22)
+  Imagem 2007_002094 da validação do VOC 2012 (Flickr, uso acadêmico), o rótulo do VOC, a previsão e a perda por pixel
+  da nossa FCN-8s, e a faixa de borda; por notebooks/slide19_23_segmentacao.py.
+
+mrc-alvo-foto.jpg, mrc-alvo-28.png  (slide 23)
+  Imagem 2007_001825 do VOC 2012 (Flickr, uso acadêmico) com a máscara e a caixa do VOC, e o alvo 28×28 recortado.
+
+tconv-pequena.png, tconv-bilinear.png, mrc-pred-28.png, mrc-pred-foto.jpg  (slides 20 e 23)
+  Derivados de gatos.jpg (T oshka 333, CC BY 4.0 — ver acima): a foto reduzida e ampliada pelo kernel bilinear; a
+  máscara 28×28 e a colada do nosso Mask R-CNN; por notebooks/slide19_23_segmentacao.py.
+  Atribuição exigida: sim — crédito no rodapé de cada slide.
+
+seg-sem-unet.png, seg-sem-fcn32.png, seg-sem-fcn8.png, seg-instancias.png, seg-panoptica.png  (slides 18, 21)
+  Derivados de gatos.jpg (T oshka 333, CC BY 4.0 — ver acima): saídas dos nossos modelos (U-Net, FCN, Mask R-CNN)
+  sobrepostas à foto, por notebooks/slide11_15_segmentacao.py.
+  Atribuição exigida: sim — crédito no rodapé de cada slide.
+
+detr-atencao-q64.png, m2f-panoptica.png, sam-preto-1.png, sam-preto-2.png, sam-preto-3.png,
+sam-malhado-1.png, sam-malhado-2.png, sam-malhado-3.png  (slides 30, 31; m2f-panoptica também no 02)
+  Derivados de gatos.jpg (T oshka 333, CC BY 4.0 — ver acima): cross-attention do nosso DETR, saída panóptica do
+  Mask2Former (pesos facebook/mask2former-swin-tiny-coco-panoptic) e máscaras do SAM (facebook/sam-vit-base) sobrepostas
+  à foto, por notebooks/slide16_21_transformers.py.
+  Atribuição exigida: sim — crédito no rodapé de cada slide.
+
+ddpm-linear-t*.png, ddpm-cosseno-t*.png  (slide 32)
+  Derivados de gatos.jpg (T oshka 333, CC BY 4.0 — ver acima): o processo forward do DDPM (ruído gaussiano somado),
+  por notebooks/slide22_25_sintese.py.
+  Atribuição exigida: sim — crédito no rodapé do slide.
+
+ddpm-2d-dados.png, ddpm-2d-ruido.png, ddpm-2d-base.png, ddpm-2d-sem-t.png, ddpm-2d-ddim20.png, ddpm-2d-ddim5.png  (slide 32)
+  Nossos: amostras do rolo suíço 2D e dos nossos modelos de difusão (notebook 21), por notebooks/slide22_25_sintese.py.
+
+vit-entrada.png, vit-rollout.png  (slide 27)
+  Derivados de gatos.jpg (T oshka 333, CC BY 4.0 — ver acima): o recorte 224 × 224 que o ViT-B/16 vê e o attention
+  rollout do CLS sobreposto, por notebooks/slide16_21_transformers.py.
+  Atribuição exigida: sim — crédito no rodapé do slide.
+
+vit-pos-0-0.png, vit-pos-7-7.png, vit-pos-3-11.png  (slide 27)
+  Nossos: similaridade dos positional embeddings do ViT-B/16 (pesos do torchvision), por
+  notebooks/slide16_21_transformers.py.
+
+unet-amostras-base.png, unet-amostras-sem-t.png, unet-amostras-sem-skip.png  (slide 33)
+  Nossos: 16 amostras (DDIM 100, mesma semente) das três U-Nets de difusão treinadas no CIFAR-10 (notebook 22), por
+  notebooks/slide22_25_sintese.py. Imagens sintetizadas; nenhuma é do CIFAR-10.
+
+unet-x0-<k>-t<t>.png  (slide 33)
+  Nossos: estimativa de x̂0 durante a amostragem DDPM do modelo base do notebook 22, por notebooks/slide22_25_sintese.py.
+
+ldm-foto.png, ldm-reconstrucao.png, ldm-latente-1..4.png  (slide 34)
+  Derivados de gatos.jpg (T oshka 333, CC BY 4.0 — ver acima): recorte central 256 × 256, os 4 canais do latente e a
+  reconstrução pelo autoencoder do Stable Diffusion (stabilityai/sd-vae-ft-mse), por notebooks/slide22_25_sintese.py.
+  Atribuição exigida: sim — crédito no rodapé do slide.
+
+ldm-w<w>-c<classe>-<k>.png  (slide 34), dit-s2-w4-*.png, dit-s4-w4-*.png  (slide 35)
+  Nossos: amostras sintetizadas pela U-Net latente (notebook 23) e pelos DiT-S/2 e DiT-S/4 (notebook 24), treinados na
+  Imagenette, decodificadas pelo autoencoder do Stable Diffusion; por notebooks/slide22_25_sintese.py.
+
+dit-xl-tabby-<k>.png, dit-xl-tabby-<k>-43.png  (slides 35 e 02)
+  Sintetizadas pelo DiT-XL/2 publicado pelos autores (facebook/DiT-XL-2-256, Peebles & Xie, 2023; licença CC BY-NC 4.0
+  dos pesos), classe 281 do ImageNet, semente 0; por notebooks/slide22_25_sintese.py. Uso acadêmico, não comercial.
+
+estilo-obra-<nome>.jpg  (slides 27–29) — obras do Wikimedia Commons, recortadas no centro para 4:3 (640 × 480):
+  visconti   Eliseu Visconti, "Moça no trigal" (c. 1916) — domínio público (autor m. 1944)
+  castagneto Giovanni Battista Castagneto, "Porto do Rio de Janeiro" (1884) — domínio público (autor m. 1900)
+  almeida    Almeida Júnior, "Caipira picando fumo" (1893), Pinacoteca de São Paulo — domínio público (autor m. 1899)
+  vangogh    Vincent van Gogh, "A Noite Estrelada" (1889), MoMA — domínio público
+  hokusai    Katsushika Hokusai, "A Grande Onda de Kanagawa" (c. 1831) — domínio público
+  monet      Claude Monet, "Impressão, nascer do sol" (1872), Musée Marmottan — domínio público
+  munch      Edvard Munch, "O Grito" (1893), Museu Nacional de Oslo — domínio público (autor m. 1944)
+  Por notebooks/slide27_29_estilo.py.
+
+estilo-res-<nome>.jpg, estilo-passo-<n>.jpg  (slides 27–29)
+  Nossos: transferência de estilo (Gatys et al., 2016) de gatos.jpg (T oshka 333, CC BY 4.0) com cada obra acima,
+  notebook 25 (VGG-19 do ImageNet, L-BFGS, 480 × 640); por notebooks/slide27_29_estilo.py. Derivadas da foto: crédito
+  no rodapé.
+
+estilo-resnet-<obra>-<we>.jpg  (backup B20)
+  Nossos: a mesma transferência de estilo com a ResNet-18 do ImageNet como régua (notebook 25), derivada de gatos.jpg
+  (T oshka 333, CC BY 4.0) e das obras de Visconti e Van Gogh (domínio público); por notebooks/slide27_29_estilo.py.
+
+tab-*.png  (backup B7)
+  Nossos, sem treino: contagem de sobreposições da transposed convolution e saídas de camadas com pesos aleatórios
+  (init padrão do PyTorch) ou bilineares; tab-entrada/bilinear/aleatorio derivadas de gatos.jpg (T oshka 333,
+  CC BY 4.0); por notebooks/slideB1_B8_backup.py, parte "tabuleiro".

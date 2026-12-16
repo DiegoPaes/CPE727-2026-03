@@ -1,0 +1,101 @@
+{
+  "dermamnist_c__dino_in1k__ft": {
+    "lr": 0.0003,
+    "wd": 0.05,
+    "lr_backbone_mult": 0.1
+  },
+  "dermamnist_c__dino_in1k__lp": {
+    "C": 1.0
+  },
+  "dermamnist_c__dino_in1k_cm__lp": {
+    "C": 10.0
+  },
+  "dermamnist_c__dinov2__ft": {
+    "lr": 0.0003,
+    "wd": 0.01,
+    "lr_backbone_mult": 0.1
+  },
+  "dermamnist_c__dinov2__lp": {
+    "C": 0.1
+  },
+  "dermamnist_c__dinov2_cm__lp": {
+    "C": 10.0
+  },
+  "dermamnist_c__mae_in1k__ft": {
+    "lr": 0.001,
+    "wd": 0.05,
+    "lr_backbone_mult": 0.1
+  },
+  "dermamnist_c__mae_in1k__lp": {
+    "C": 10.0
+  },
+  "dermamnist_c__resnet18_scratch__ft": {
+    "lr": 0.1,
+    "wd": 0.0005,
+    "lr_backbone_mult": 1.0
+  },
+  "dermamnist_c__resnet50_sup+reg__ft": {
+    "lr": 0.03,
+    "wd": 0.0001,
+    "lr_backbone_mult": 0.1
+  },
+  "dermamnist_c__resnet50_sup__ft": {
+    "lr": 0.1,
+    "wd": 0.0001,
+    "lr_backbone_mult": 0.1
+  },
+  "dermamnist_c__resnet50_sup__lp": {
+    "C": 0.01
+  },
+  "eurosat__dino_in1k__ft": {
+    "lr": 0.0003,
+    "wd": 0.05,
+    "lr_backbone_mult": 0.1
+  },
+  "eurosat__dino_in1k__lp": {
+    "C": 0.01
+  },
+  "eurosat__dino_in1k_cm__lp": {
+    "C": 0.1
+  },
+  "eurosat__dinov2__ft": {
+    "lr": 0.0003,
+    "wd": 0.01,
+    "lr_backbone_mult": 0.1
+  },
+  "eurosat__dinov2__lp": {
+    "C": 0.01
+  },
+  "eurosat__dinov2_cm__lp": {
+    "C": 1.0
+  },
+  "eurosat__mae_in1k__ft": {
+    "lr": 0.001,
+    "wd": 0.05,
+    "lr_backbone_mult": 0.1
+  },
+  "eurosat__mae_in1k__lp": {
+    "C": 0.1
+  },
+  "eurosat__resnet18_scratch__ft": {
+    "lr": 0.03,
+    "wd": 5e-05,
+    "lr_backbone_mult": 1.0
+  },
+  "eurosat__resnet50_sup+reg__ft": {
+    "lr": 0.1,
+    "wd": 0.0001,
+    "lr_backbone_mult": 0.1
+  },
+  "eurosat__resnet50_sup__ft": {
+    "lr": 0.1,
+    "wd": 0.0001,
+    "lr_backbone_mult": 0.1
+  },
+  "eurosat__resnet50_sup__lp": {
+    "C": 10.0
+  },
+  "eurosat__ssl4eo_moco__lp": {
+    "C": 0.01
+  }
+}

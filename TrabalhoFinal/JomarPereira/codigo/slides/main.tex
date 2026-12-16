@@ -1,0 +1,576 @@
+% -----------------------------------------------------------------------------
+% Trabalho Final — Representações auto-supervisionadas fora do domínio do ImageNet
+% CPE727 Aprendizado Profundo (PEE/COPPE/UFRJ), 2026/03 · Jomar Júnior de Souza Pereira
+%
+% Mesma estrutura e design do Seminário 10 (Visão Computacional): tema DEXPI, transições por parte,
+% painéis em TikZ, referências e backup. Todos os números vêm de ../analysis/*.csv
+% (scripts/analyze.py) pelos arquivos gerados em gen/ (gen_tikz.py): não editar números à mão.
+%
+% Tema: DEXPI Beamer Theme, (c) 2026 DEXPI e.V., autor Michael Wiedau,
+% licenciado sob CC BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0/).
+% Arquivos do tema usados sem modificação.
+% -----------------------------------------------------------------------------
+
+\documentclass[aspectratio=169,xcolor={dvipsnames,table}]{beamer}
+\usetheme{DEXPI}
+
+\usepackage{hyperref}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage[portuguese]{babel}
+\usepackage{amsmath,amssymb}
+\usepackage{tikz}
+\usetikzlibrary{positioning, shapes.geometric, calc}
+\usepackage{mdi}
+
+\setbeamertemplate{bibliography item}{\insertbiblabel}
+
+% Números gerados (gen/numeros.tex): \nm{C1-eu-lp-5}, \nm{eu-ft-mae_cont-500} ...
+\makeatletter
+\input{gen/numeros.tex}
+\newcommand{\nm}[1]{\csname n@#1\endcsname}
+\makeatother
+
+% Cores dos modelos (as mesmas em todos os gráficos)
+\colorlet{cScratch}{gray!65}
+\colorlet{cSup}{dexpiRed}
+\colorlet{cReg}{dexpiRedDark}
+\colorlet{cMaeC}{dexpiGreenDark}
+\colorlet{cMaeA}{dexpiGreen!70}
+\colorlet{cDino}{dexpiBlue}
+\definecolor{cDinov2}{HTML}{6C5BA6}
+\definecolor{cGeo}{HTML}{B8860B}
+\colorlet{cLP}{dexpiBlue}
+\colorlet{cFT}{dexpiGreenDark}
+\colorlet{cKNN}{gray}
+
+% Slide de transição entre partes (igual ao seminário): Introdução = seção 1 = Parte 0.
+\newcommand{\partenumero}{\uppercase\expandafter{\romannumeral\numexpr\value{section}-1\relax}}
+\newcommand{\transicao}{%
+  \begingroup
+  \setbeamertemplate{background canvas}{%
+    \begin{tikzpicture}[remember picture, overlay]
+      \fill[dexpiBlueDark] (current page.south west) rectangle (current page.north east);
+      \fill[dexpiBlue]
+        ([xshift=-4cm]current page.north east) --
+        (current page.north east) --
+        (current page.south east) --
+        ([xshift=-6.25cm]current page.south east) --
+        cycle;
+    \end{tikzpicture}%
+  }%
+  \begin{frame}[plain,noframenumbering]
+    \centering
+    {\large\textcolor{dexpiLightBlue}{Parte \partenumero}\par}
+    \vspace{0.4em}
+    {\Huge\bfseries\textcolor{white}{\insertsection}\par}
+  \end{frame}
+  \endgroup
+}
+
+\tikzset{
+  painel/.style={draw=#1, line width=0.6pt, rounded corners=2pt, fill=#1!4},
+  nome/.style={font=\small\bfseries, text=#1, anchor=north west, inner sep=0pt},
+  ideia/.style={font=\tiny, text=dexpiBlueDark, anchor=north west, inner sep=0pt},
+  ref/.style={font=\tiny, text=gray, anchor=north east, inner sep=0pt},
+  eixo/.style={font=\tiny, text=gray},
+  txt/.style={font=\tiny, anchor=north west, inner sep=0pt, align=left},
+  caixa/.style={draw=#1, fill=#1!8, rounded corners=1pt, font=\tiny, align=center, inner sep=2pt},
+  rotulo/.style={font=\tiny\bfseries, text=#1, anchor=south west, inner sep=0pt},
+}
+
+% referências: título de grupo e uma referência com recuo pendente
+\newcommand{\refgrupo}[1]{\vspace{0.35em}{\color{dexpiBlueDark}\bfseries #1}\par\vspace{0.1em}}
+\newcommand{\refer}[1]{\hangindent=0.8em #1\par}
+
+
+\title{\texorpdfstring{{\fontsize{14}{17}\selectfont Representações auto-supervisionadas\\fora do domínio do ImageNet\par}}{Representações auto-supervisionadas fora do domínio do ImageNet}}
+\subtitle{\texorpdfstring{{\normalsize Pré-treinar no próprio domínio compensa a falta de escala?\par}}{Pré-treinar no próprio domínio compensa a falta de escala?}}
+\author{Jomar Júnior de Souza Pereira}
+\institute{CPE727 -- Aprendizado Profundo \\ PEE/COPPE/UFRJ}
+\date{15 de dezembro de 2026}
+
+\begin{document}
+
+% ======================================================================
+\section{Introdução}
+% ======================================================================
+\begin{frame}[plain]\titlepage\end{frame}                                   % 01
+
+% 02 — A pergunta: foundation models genéricos × dois domínios longe do ImageNet; a aposta barata (MAE continuado).
+\begin{frame}{A promessa e a pergunta}                                      % 02
+  \centering
+  \begin{tikzpicture}[font=\scriptsize]
+    % ---------------- foundation models
+    \draw[painel=dexpiBlue] (0, 0) rectangle (4.5, 5.75);
+    \node[nome=dexpiBlue] at (0.12, 5.64) {Foundation models};
+    \node[ideia, text width=4.25cm] at (0.12, 5.2) {pré-treino auto-supervisionado, sem rótulos, vendido como
+      \textbf{features universais}};
+    \foreach \k/\nome/\dado/\obj/\cor in {0/MAE/{ImageNet-1k $\cdot$ 1,28 M imagens}/{reconstruir 75\% de patches mascarados}/cMaeA,
+                                          1/DINO/{ImageNet-1k $\cdot$ 1,28 M imagens}/{auto-destilação (aluno $\leftrightarrow$ professor)}/cDino,
+                                          2/DINOv2/{LVD-142M $\cdot$ \textbf{142 M} imagens}/{auto-destilação + iBOT, dados curados}/cDinov2} {
+      \pgfmathsetmacro{\y}{4.05 - 0.95*\k}
+      \draw[caixa=\cor] (0.2, \y - 0.38) rectangle (4.3, \y + 0.38);
+      \node[font=\scriptsize\bfseries, text=\cor, anchor=west, inner sep=0pt] at (0.32, \y + 0.16) {\nome};
+      \node[font=\tiny, anchor=east, inner sep=0pt, text=gray] at (4.18, \y + 0.16) {\dado};
+      \node[font=\tiny, anchor=west, inner sep=0pt] at (0.32, \y - 0.17) {\obj};
+    }
+    \node[ideia, text width=4.25cm] at (0.12, 0.95) {Todos ViT-B. Do MAE ao DINOv2, a escala dos dados de pré-treino
+      cresce \textbf{110$\times$}.};
+
+    % ---------------- dois domínios
+    \draw[painel=dexpiGreenDark] (4.65, 0) rectangle (9.75, 5.75);
+    \node[nome=dexpiGreenDark] at (4.77, 5.64) {Dois domínios distantes};
+    \node[font=\scriptsize\bfseries, text=dexpiBlueDark, anchor=north west, inner sep=0pt] at (4.8, 5.15)
+      {\mdi{satellite-variant}~EuroSAT};
+    \foreach \arq/\k in {annualcrop/0, forest/1, industrial/2, river/3, residential/4}
+      \node[anchor=north west, inner sep=0pt] at (4.8 + 0.97*\k, 4.8) {\includegraphics[width=0.9cm]{img/eurosat-\arq.jpg}};
+    \node[txt, text width=4.8cm] at (4.8, 3.8) {Sentinel-2 RGB, 64$\times$64 px, 10 m/pixel; 10 classes quase
+      balanceadas. Métrica: \textbf{F1-macro}.};
+    \node[font=\scriptsize\bfseries, text=dexpiBlueDark, anchor=north west, inner sep=0pt] at (4.8, 3.0)
+      {\mdi{microscope}~DermaMNIST-C};
+    \foreach \arq/\k in {nv/0, mel/1, bkl/2, bcc/3, vasc/4}
+      \node[anchor=north west, inner sep=0pt] (d\k) at (4.8 + 0.97*\k, 2.65) {\includegraphics[width=0.9cm]{img/derma-\arq.jpg}};
+    \foreach \lab/\k in {nv/0, mel/1, bkl/2, bcc/3, vasc/4}
+      \node[font=\tiny, text=white, anchor=south west, inner sep=1pt] at (d\k.south west) {\lab};
+    \node[txt, text width=4.8cm] at (4.8, 1.65) {Dermatoscopia (HAM10000), 224 px, divisão corrigida por lesão;
+      7 classes, \textbf{65\%} nevos no treino. Métrica: \textbf{acurácia balanceada}.};
+
+    % ---------------- a pergunta
+    \draw[painel=dexpiRed] (9.9, 0) rectangle (14.4, 5.75);
+    \node[nome=dexpiRed] at (10.02, 5.64) {A pergunta};
+    \node[anchor=north west, inner sep=0pt, text width=4.2cm, font=\scriptsize, text=dexpiBlueDark] at (10.05, 5.15)
+      {\textbf{Continuar o pré-treino de um MAE nas imagens do próprio domínio}, com uma GPU e sem rótulos,
+      \textbf{compensa a falta de escala?}};
+    \foreach \k/\q in {0/{Com quantos rótulos por classe as curvas dos métodos se cruzam?},
+                       1/{A vantagem muda entre um domínio quase balanceado e um desbalanceado?},
+                       2/{Quanto da diferença vem do objetivo, dos dados de pré-treino e do modo de adaptação
+                          (linear probe $\times$ fine-tuning)?}} {
+      \pgfmathsetmacro{\y}{3.45 - 0.9*\k}
+      \node[font=\scriptsize\bfseries, text=dexpiRed, anchor=north west, inner sep=0pt] at (10.05, \y) {\the\numexpr\k+1\relax};
+      \node[txt, text width=3.85cm] at (10.35, \y) {\q};
+    }
+  \end{tikzpicture}
+
+  \vfill
+  {\raggedleft\tiny\textcolor{gray}{He et al.\ (2022); Caron et al.\ (2021); Oquab et al.\ (2024). EuroSAT: Helber et al.\ (2019),
+    dados Copernicus Sentinel-2. DermaMNIST-C: Abhishek, Jain \& Hamarneh (2024); HAM10000: Tschandl et al.\ (2018).}\par}
+\end{frame}
+
+\AtBeginSection[]{\transicao}
+
+% ======================================================================
+\section{Protocolo}
+% ======================================================================
+% 03 — Os modelos (linhas da tabela da proposta) e o protocolo.
+\begin{frame}{Sete modelos, dois modos de adaptação, quatro regimes}          % 03
+  \centering
+  \begin{tikzpicture}[font=\scriptsize]
+    \draw[painel=dexpiBlue] (0, 0) rectangle (8.6, 5.75);
+    \node[nome=dexpiBlue] at (0.12, 5.64) {Modelos};
+    \foreach \x/\h in {0.25/modelo, 2.85/pré-treino (dados), 5.45/objetivo, 7.75/modo}
+      \node[eixo, anchor=west, inner sep=0pt] at (\x, 5.0) {\h};
+    \draw[gray!40] (0.2, 4.85) -- (8.4, 4.85);
+    \foreach \k/\cor/\nome/\dado/\obj/\ad in {
+        0/cScratch/{ResNet-18 do zero}/{---}/{---}/FT,
+        1/cSup/{ResNet-50 sup.}/{IN-1k, com rótulos}/{classificação}/{LP, FT},
+        2/cReg/{ResNet-50 + Regul.}/{IN-1k, com rótulos}/{classificação + Regul.}/FT,
+        3/cMaeA/{MAE IN-1k \textit{(Controle A)}}/{ImageNet-1k}/{reconstrução}/{LP, FT},
+        4/cMaeC/{\textbf{MAE continuado}}/{IN-1k $\to$ \textbf{próprio domínio}}/{reconstrução}/{LP, FT},
+        5/cDino/{DINO IN-1k \textit{(Controle B)}}/{ImageNet-1k}/{auto-destilação}/{LP, FT},
+        6/cDinov2/{DINOv2 (ViT-B/14)}/{LVD-142M}/{auto-destilação}/{LP, FT}} {
+      \pgfmathsetmacro{\y}{4.55 - 0.5*\k}
+      \fill[\cor] (0.3, \y) circle (2pt);
+      \node[anchor=west, inner sep=0pt, font=\tiny] at (0.45, \y) {\nome};
+      \node[anchor=west, inner sep=0pt, font=\tiny] at (2.85, \y) {\dado};
+      \node[anchor=west, inner sep=0pt, font=\tiny] at (5.45, \y) {\obj};
+      \node[anchor=west, inner sep=0pt, font=\tiny] at (7.75, \y) {\ad};
+    }
+    \node[ideia, text width=8.3cm] at (0.12, 0.95) {ViTs: ViT-B, 224 px. \textbf{LP} (linear probe): regressão logística
+      sobre as features congeladas. \textbf{FT} (fine-tuning): a rede inteira, AdamW (ViT) ou SGD (ResNet), orçamento de passos
+      fixo, sem early stopping. \textbf{Regul.}: mixup + CutMix + RandAugment.};
+
+    \draw[painel=dexpiGreenDark] (8.75, 0) rectangle (14.4, 5.75);
+    \node[nome=dexpiGreenDark] at (8.87, 5.64) {Protocolo};
+    \node[font=\scriptsize\bfseries, text=dexpiBlueDark, anchor=north west, inner sep=0pt] at (8.9, 5.15)
+      {\mdi{tag-outline}~rótulos por classe ($k$)};
+    \foreach \k/\v/\p in {0/5/200, 1/20/400, 2/100/{1.000}, 3/500/{2.000}} {
+      \draw[caixa=dexpiGreenDark] (8.95 + 1.33*\k, 4.2) rectangle (10.2 + 1.33*\k, 4.75);
+      \node[font=\scriptsize\bfseries, text=dexpiGreenDark, inner sep=0pt] at (9.575 + 1.33*\k, 4.58) {$k=\v$};
+      \node[font=\fontsize{5}{6}\selectfont, inner sep=0pt] at (9.575 + 1.33*\k, 4.34) {\p\ passos};
+    }
+    \node[txt, text width=5.35cm] at (8.9, 4.0) {$\min(k, n_c)$ imagens por classe; no DermaMNIST-C, $k=500$ vira
+      \textbf{o treino inteiro} (8.215 imagens), com perda ponderada por classe.};
+    \node[font=\scriptsize\bfseries, text=dexpiBlueDark, anchor=north west, inner sep=0pt] at (8.9, 3.15) {Rigor};
+    \node[txt, text width=5.35cm] at (8.9, 2.8) {%
+      $\bullet$ \textbf{5 sementes} por célula; a semente sorteia o subconjunto rotulado\\[3pt]
+      $\bullet$ hiperparâmetros: uma busca em $k=100$, semente 0, na \textbf{validação}; o teste só no fim\\[3pt]
+      $\bullet$ comparações \textbf{pareadas}: mesma semente $\Rightarrow$ mesmas imagens rotuladas;
+        IC 95\% pelo $t$ de Student das diferenças\\[3pt]
+      $\bullet$ 1.174 execuções, \textbf{0 falhas}, uma GPU L40 (48 GB)};
+  \end{tikzpicture}
+
+  \vfill
+  {\raggedleft\tiny\textcolor{gray}{He et al.\ (2016); Zhang et al.\ (2018); Yun et al.\ (2019); Cubuk et al.\ (2020);
+    Dosovitskiy et al.\ (2021). Grades de hiperparâmetros: backup B1.}\par}
+\end{frame}
+
+% 04 — O MAE continuado (curva de perda real) e as quatro comparações pareadas.
+\begin{frame}{O MAE continuado e as quatro comparações}                       % 04
+  \centering
+  \begin{tikzpicture}[font=\scriptsize]
+    \draw[painel=cMaeC] (0, 0) rectangle (6.6, 5.75);
+    \node[nome=cMaeC] at (0.12, 5.64) {MAE continuado};
+    \node[caixa=cMaeA, minimum width=1.5cm, minimum height=0.6cm] (a) at (0.95, 4.75) {\textbf{MAE IN-1k}\\pesos};
+    \node[caixa=cMaeC, minimum width=2.6cm, minimum height=0.6cm] (b) at (3.3, 4.75)
+      {mascarar 75\% e reconstruir as\\imagens de treino, \textit{sem rótulo}};
+    \node[caixa=cMaeC, minimum width=1.4cm, minimum height=0.6cm, line width=1pt] (c) at (5.75, 4.75)
+      {\textbf{MAE}\\\textbf{continuado}};
+    \draw[-latex, thick, cMaeC] (a) -- (b);
+    \draw[-latex, thick, cMaeC] (b) -- (c);
+    \node[txt, text width=6.3cm] at (0.15, 4.2) {Mesmo encoder e mesmo carregamento do Controle A: a única diferença é o
+      pré-treino extra, um por conjunto de dados.};
+    \foreach \x/\h in {2.45/EuroSAT, 4.45/DermaMNIST-C}
+      \node[eixo, anchor=west, inner sep=0pt] at (\x, 3.55) {\h};
+    \foreach \y/\r/\e/\d in {3.28/{imagens sem rótulo}/{20.600}/{8.215},
+                             3.04/{passos (lote 128)}/{34.980}/{35.745},
+                             2.8/{imagens vistas}/{4,5 M}/{4,6 M},
+                             2.56/{tempo de GPU}/{\textbf{83 min}}/{\textbf{85 min}},
+                             2.32/{queda da perda$^{*}$}/{$-$19\%}/{$-$14\%}} {
+      \node[anchor=west, inner sep=0pt, font=\tiny] at (0.2, \y) {\r};
+      \node[anchor=west, inner sep=0pt, font=\tiny] at (2.45, \y) {\e};
+      \node[anchor=west, inner sep=0pt, font=\tiny] at (4.45, \y) {\d};
+    }
+    \node[anchor=south west, inner sep=0pt] at (0.6, 0.12) {\includegraphics[height=1.9cm]{../analysis/mae_loss.pdf}};
+
+    \draw[painel=dexpiBlue] (6.75, 0) rectangle (14.4, 5.75);
+    \node[nome=dexpiBlue] at (6.87, 5.64) {Comparações pareadas ($a - b$)};
+    \foreach \k/\c/\a/\b/\muda/\fixo in {
+        0/C1/{MAE continuado}/{MAE IN-1k}/{os \textbf{dados} do pré-treino (+ o domínio)}/{arquitetura, objetivo, pesos de partida},
+        1/C2/{MAE IN-1k}/{DINO IN-1k}/{o \textbf{objetivo} do pré-treino}/{dados (ImageNet-1k), ViT-B/16},
+        2/C3/{DINOv2}/{DINO IN-1k}/{a \textbf{escala} dos dados (110$\times$) e a receita}/{família de método, ViT-B},
+        3/C4/{melhor ViT SSL}/{ResNet-50 sup.}/{\textbf{supervisão} e arquitetura}/{dados (ImageNet)}} {
+      \pgfmathsetmacro{\y}{4.68 - 1.15*\k}
+      \draw[caixa=dexpiBlue] (6.95, \y - 0.48) rectangle (14.2, \y + 0.48);
+      \node[font=\large\bfseries, text=dexpiBlue, anchor=west, inner sep=0pt] at (7.05, \y) {\c};
+      \node[anchor=west, inner sep=0pt, font=\scriptsize] at (7.8, \y + 0.24) {\a\ $-$ \b};
+      \node[anchor=west, inner sep=0pt, font=\tiny] at (7.8, \y - 0.06) {muda: \muda};
+      \node[anchor=west, inner sep=0pt, font=\tiny, text=gray] at (7.8, \y - 0.3) {fixo: \fixo};
+    }
+  \end{tikzpicture}
+
+  \vfill
+  {\raggedleft\tiny\textcolor{gray}{He et al.\ (2022): MAE; Reed et al.\ (2022): pré-treino continuado. Nossos: GPU L40,
+    bf16, lote 128, lr $1{,}5\cdot10^{-4}\cdot$lote/256, cosseno. $^{*}$Média dos 2.000 primeiros contra os 2.000 últimos passos.}\par}
+\end{frame}
+
+% ======================================================================
+\section{Resultados}
+% ======================================================================
+% 05 — As curvas de rótulos: linear probe (em cima) e fine-tuning (embaixo), nos dois conjuntos.
+\begin{frame}{Rótulos $\times$ desempenho}                                    % 05
+  \centering
+  \begin{tikzpicture}[font=\scriptsize]
+    \draw[painel=dexpiBlue] (0, 0) rectangle (7.1, 5.75);
+    \node[nome=dexpiBlue] at (0.12, 5.64) {\mdi{satellite-variant}~EuroSAT \textmd{\scriptsize(F1-macro, \%)}};
+    \draw[painel=dexpiGreenDark] (7.3, 0) rectangle (14.4, 5.75);
+    \node[nome=dexpiGreenDark] at (7.42, 5.64) {\mdi{microscope}~DermaMNIST-C \textmd{\scriptsize(acurácia bal., \%)}};
+    \foreach \x/\ds in {0/eurosat, 7.3/dermamnist_c} {
+      \node[rotulo=cLP] at (\x + 0.15, 5.0) {linear probe (features congeladas)};
+      \begin{scope}[shift={(\x + 0.55, 3.05)}] \input{gen/curvas_lp_\ds.tex} \end{scope}
+      \node[rotulo=cFT] at (\x + 0.15, 2.3) {fine-tuning};
+      \begin{scope}[shift={(\x + 0.55, 0.38)}] \input{gen/curvas_ft_\ds.tex} \end{scope}
+    }
+  \end{tikzpicture}
+
+  \vfill
+  {\raggedleft\tiny\textcolor{gray}{Média $\pm$ desvio de 5 sementes (faixa); eixo x: rótulos por classe. Tracejado: ResNet-18 do zero
+    e MAE IN-1k. Tabelas completas: backup B2--B3.}\par}
+\end{frame}
+
+% 06 — C1: forest plots (EuroSAT, DermaMNIST-C) e a leitura.
+\begin{frame}{C1: continuar o pré-treino no domínio}                          % 06
+  \centering
+  \begin{tikzpicture}[font=\scriptsize]
+    \draw[painel=cMaeC] (0, 0) rectangle (9.0, 5.75);
+    \node[nome=cMaeC] at (0.12, 5.64) {MAE continuado $-$ MAE IN-1k (p.p., IC 95\%)};
+    \node[anchor=west, inner sep=0pt, font=\tiny] at (0.2, 5.15) {\textcolor{cLP}{$\bullet$} linear probe \quad
+      \textcolor{cFT}{$\bullet$} fine-tuning \quad {\color{gray}$\circ$ IC cruza o zero}};
+    \node[rotulo=dexpiBlueDark, font=\scriptsize\bfseries] at (0.85, 4.5) {EuroSAT};
+    \begin{scope}[shift={(0.85, 2.0)}] \input{gen/forest_C1_eurosat.tex} \end{scope}
+    \node[rotulo=dexpiBlueDark, font=\scriptsize\bfseries] at (6.0, 4.5) {DermaMNIST-C};
+    \begin{scope}[shift={(6.0, 2.0)}] \input{gen/forest_C1_dermamnist_c.tex} \end{scope}
+    \node[ideia, text width=8.7cm] at (0.12, 1.4) {\textbf{EuroSAT}: ganho grande com poucos rótulos (LP \nm{C1-eu-lp-5} p.p.\
+      em $k$=5) que encolhe com $k$; o fine-tuning recupera quase tudo (FT $k$=500: \nm{C1-eu-ft-500}).\\[2pt]
+      \textbf{DermaMNIST-C}: positivo, com IC largo em $k\le20$; significativo no LP com $k$=100 (\nm{C1-de-lp-100}),
+      no FT com todos os dados (\nm{C1-de-ft-500}) e, com 10 sementes, no LP com $k$=20 (\nm{C1-de-lp-20-10} \nm{C1-de-lp-20-10ci}).};
+
+    \draw[painel=dexpiBlue] (9.15, 0) rectangle (14.4, 5.75);
+    \node[nome=dexpiBlue] at (9.27, 5.64) {Domínio $\times$ escala};
+    \node[ideia, text width=4.95cm] at (9.27, 5.15) {Linear probe no EuroSAT (F1, \%): o MAE continuado é o
+      \textbf{melhor modelo em todo $k$}.};
+    \foreach \x/\h in {12.25/{$k$=5}, 13.15/20, 14.05/500}
+      \node[eixo, anchor=east, inner sep=0pt] at (\x, 4.45) {\h};
+    \foreach \k/\m/\cor/\nome in {0/mae_cont/cMaeC/MAE continuado, 1/dino_in1k/cDino/DINO IN-1k,
+                                  2/dinov2/cDinov2/DINOv2, 3/mae_in1k/cMaeA/MAE IN-1k, 4/resnet50_sup/cSup/ResNet-50 sup.,
+                                  5/ssl4eo_moco/cGeo/SSL4EO-S12 MoCo} {
+      \pgfmathsetmacro{\y}{4.15 - 0.32*\k}
+      \node[anchor=west, inner sep=0pt, font=\tiny\bfseries, text=\cor] at (9.35, \y) {\nome};
+      \node[anchor=east, inner sep=0pt, font=\tiny] at (12.25, \y) {\nm{eu-lp-\m-5}};
+      \node[anchor=east, inner sep=0pt, font=\tiny] at (13.15, \y) {\nm{eu-lp-\m-20}};
+      \node[anchor=east, inner sep=0pt, font=\tiny] at (14.05, \y) {\nm{eu-lp-\m-500}};
+    }
+    \node[ideia, text width=4.95cm, font=\scriptsize] at (9.27, 2.2) {\textbf{83 min de GPU} em 20.600 imagens sem
+      rótulo superam as 142 M imagens do DINOv2 nas features congeladas.};
+    \node[txt, text width=4.95cm, text=gray] at (9.27, 0.5) {SSL4EO-S12 (o domínio em escala, análise extra): abaixo do MAE continuado em todo $k$.};
+  \end{tikzpicture}
+
+  \vfill
+  {\raggedleft\tiny\textcolor{gray}{Diferenças pareadas por semente (5 sementes); no DermaMNIST-C com todos os dados o LP é
+    determinístico: IC por bootstrap nas imagens de teste. Wang et al.\ (2022): SSL4EO-S12.}\par}
+\end{frame}
+
+% 07 — C2 e C3: objetivo e escala.
+\begin{frame}{C2 e C3: objetivo e escala}                                     % 07
+  \centering
+  \begin{tikzpicture}[font=\scriptsize]
+    \draw[painel=dexpiBlue] (0, 0) rectangle (7.1, 5.75);
+    \node[nome=dexpiBlue] at (0.12, 5.64) {C2: MAE IN-1k $-$ DINO IN-1k};
+    \draw[painel=cDinov2] (7.3, 0) rectangle (14.4, 5.75);
+    \node[nome=cDinov2] at (7.42, 5.64) {C3: DINOv2 $-$ DINO IN-1k};
+    \foreach \x/\c in {0/C2, 7.3/C3} {
+      \node[anchor=west, inner sep=0pt, font=\tiny] at (\x + 0.2, 5.15) {\textcolor{cLP}{$\bullet$} linear probe \quad
+        \textcolor{cFT}{$\bullet$} fine-tuning \quad (p.p., IC 95\%)};
+      \node[rotulo=dexpiBlueDark] at (\x + 0.75, 4.45) {EuroSAT};
+      \begin{scope}[shift={(\x + 0.75, 2.2)}] \input{gen/forest_\c_eurosat.tex} \end{scope}
+      \node[rotulo=dexpiBlueDark] at (\x + 4.25, 4.45) {DermaMNIST-C};
+      \begin{scope}[shift={(\x + 4.25, 2.2)}] \input{gen/forest_\c_dermamnist_c.tex} \end{scope}
+    }
+    \node[ideia, text width=6.8cm] at (0.12, 1.5) {Com os dados fixos (ImageNet-1k), o \textbf{objetivo} importa: o DINO
+      vence o MAE, sobretudo com poucos rótulos (EuroSAT, FT $k$=5: \nm{C2-eu-ft-5} p.p.). A diferença encolhe com
+      $k$, mas segue a favor do DINO no maior $k$ (EuroSAT FT: \nm{C2-eu-ft-500}; Derma FT: \nm{C2-de-ft-500}).};
+    \node[ideia, text width=6.8cm] at (7.42, 1.5) {110$\times$ mais dados, com outra receita, \textbf{não} viram ganho: no EuroSAT o DINOv2
+      perde nas features congeladas em todo $k$ (\nm{C3-eu-lp-5} p.p.\ em $k$=5) e empata no fine-tuning. \input{gen/c3_pool.tex}};
+  \end{tikzpicture}
+
+  \vfill
+  {\raggedleft\tiny\textcolor{gray}{Caron et al.\ (2021); Oquab et al.\ (2024). Features congeladas: token CLS (DINO, DINOv2) e média
+    dos patches (MAE).}\par}
+\end{frame}
+
+% 08 — C4 e o cruzamento das curvas (pergunta 1).
+\begin{frame}{C4: quando o pré-treino deixa de importar}                      % 08
+  \centering
+  \begin{tikzpicture}[font=\scriptsize]
+    \draw[painel=dexpiRed] (0, 0) rectangle (9.4, 5.75);
+    \node[nome=dexpiRed] at (0.12, 5.64) {FT: supervisionado $\times$ auto-supervisionado};
+    \node[rotulo=dexpiBlueDark] at (0.2, 4.95) {\mdi{satellite-variant} EuroSAT (F1-macro, \%)};
+    \begin{scope}[shift={(0.6, 3.0)}] \input{gen/curvas_c4_eurosat.tex} \end{scope}
+    \node[rotulo=dexpiBlueDark] at (0.2, 2.25) {\mdi{microscope} DermaMNIST-C (acurácia bal., \%)};
+    \begin{scope}[shift={(0.6, 0.35)}] \input{gen/curvas_c4_dermamnist_c.tex} \end{scope}
+    \node[ideia, text width=3.3cm, align=left] at (5.9, 4.85) {\textbf{EuroSAT}: cruza \textbf{alguns} ViTs. Em
+      $k$=100 a ResNet-50 + Regul.\ (\nm{eu-ft-resnet50_sup+reg-100}) supera o MAE IN-1k (\nm{eu-ft-mae_in1k-100}) e
+      empata com o MAE continuado (\nm{eu-ft-mae_cont-100}); em 500, sem Regul.\ (\nm{eu-ft-resnet50_sup-500}) supera o
+      MAE IN-1k (\nm{eu-ft-mae_in1k-500}). \textbf{Não} alcança o melhor (DINO: \nm{eu-ft-dino_in1k-100} e
+      \nm{eu-ft-dino_in1k-500}); C4 pareada: \nm{C4-eu-ft-100} e \nm{C4-eu-ft-500} p.p.};
+    \node[ideia, text width=3.3cm, align=left] at (5.9, 2.1) {\textbf{DermaMNIST-C}: \textbf{nenhum cruzamento}; com todos os
+      dados ainda faltam \nm{C4-de-ft-500} p.p. A Regul.\ \textbf{atrapalha}: \nm{de-ft-resnet50_sup+reg-500} contra
+      \nm{de-ft-resnet50_sup-500} sem ela.};
+
+    \draw[painel=dexpiBlue] (9.55, 0) rectangle (14.4, 5.75);
+    \node[nome=dexpiBlue] at (9.67, 5.64) {C4 pareada (p.p.)};
+    \node[anchor=west, inner sep=0pt, font=\tiny] at (9.7, 5.15) {melhor ViT SSL $-$ ResNet-50 sup.};
+    \node[anchor=west, inner sep=0pt, font=\tiny] at (9.7, 4.88) {\textcolor{cLP}{$\bullet$} LP \quad \textcolor{cFT}{$\bullet$} FT};
+    \node[rotulo=dexpiBlueDark] at (10.3, 4.35) {EuroSAT};
+    \begin{scope}[shift={(10.3, 2.65)}, yscale=0.85] \input{gen/forest_C4_eurosat.tex} \end{scope}
+    \node[rotulo=dexpiBlueDark] at (10.3, 2.0) {DermaMNIST-C};
+    \begin{scope}[shift={(10.3, 0.35)}, yscale=0.8] \input{gen/forest_C4_dermamnist_c.tex} \end{scope}
+  \end{tikzpicture}
+
+  \vfill
+  {\raggedleft\tiny\textcolor{gray}{Regul.: mixup + CutMix + RandAugment (Zhang et al., 2018; Yun et al., 2019; Cubuk et al., 2020).
+    Melhor ViT SSL: maior média sobre $k$ em cada modo e conjunto.}\par}
+\end{frame}
+
+% 09 — DermaMNIST-C: o que a acurácia balanceada esconde (recall por classe, FT com todos os dados).
+\begin{frame}{DermaMNIST-C: recall por classe}                                % 09
+  \centering
+  \begin{tikzpicture}[font=\scriptsize]
+    \draw[painel=dexpiGreenDark] (0, 0) rectangle (8.8, 5.75);
+    \node[nome=dexpiGreenDark] at (0.12, 5.64) {Fine-tuning, todos os dados: recall (\%)};
+    \node[anchor=north west, inner sep=0pt, font=\tiny] at (0.25, 5.1) {\setlength{\tabcolsep}{4pt}\input{gen/recall_ft.tex}};
+    \node[ideia, text width=8.4cm] at (0.12, 1.65) {Os ViTs auto-supervisionados acertam também as classes raras. Na
+      ResNet-50 + Regul., o ganho nas raras custa \textbf{metade dos nevos}. Hipótese (não isolada): perda ponderada, mixup/CutMix e
+      suavização de rótulo, juntos, empurram as previsões para longe da classe majoritária.\\[2pt]
+      df e vasc têm 8 e 17 imagens de teste: cada imagem vale 12 e 6 p.p.\ de recall.};
+
+    \draw[painel=dexpiRed] (8.95, 0) rectangle (14.4, 5.75);
+    \node[nome=dexpiRed] at (9.07, 5.64) {Mais rótulos, pior?};
+    \node[ideia, text width=5.15cm] at (9.07, 5.15) {Nas features congeladas, passar de $k$=100 (quase balanceado)
+      para \textbf{todos} os dados (65\% nevos) \textbf{piora} DINO, MAE continuado e ResNet-50; o DINOv2 melhora (LP, acurácia bal.):};
+    \node[eixo, anchor=east, inner sep=0pt] at (12.6, 4.25) {$k$=100};
+    \node[eixo, anchor=east, inner sep=0pt] at (13.6, 4.25) {todos};
+    \foreach \k/\m/\cor/\nome in {0/dino_in1k/cDino/DINO IN-1k, 1/mae_cont/cMaeC/MAE continuado, 2/dinov2/cDinov2/DINOv2,
+                                  3/resnet50_sup/cSup/ResNet-50 sup.} {
+      \pgfmathsetmacro{\y}{3.95 - 0.32*\k}
+      \node[anchor=west, inner sep=0pt, font=\tiny\bfseries, text=\cor] at (9.2, \y) {\nome};
+      \node[anchor=east, inner sep=0pt, font=\tiny] at (12.6, \y) {\nm{de-lp-\m-100}};
+      \node[anchor=east, inner sep=0pt, font=\tiny] at (13.6, \y) {\nm{de-lp-\m-500}};
+    }
+    \node[ideia, text width=5.15cm] at (9.07, 2.4) {Mudança de prior de classe: a regressão logística balanceada não
+      compensa toda a mudança, e o $C$ foi escolhido em $k$=100. O kNN cai ainda mais (backup B3). No fine-tuning o
+      efeito não aparece.};
+  \end{tikzpicture}
+
+  \vfill
+  {\raggedleft\tiny\textcolor{gray}{Média de 5 sementes; teste com 1.227 imagens (948 nevos). akiec: queratose actínica; bcc: carcinoma
+    basocelular; bkl: lesão benigna tipo queratose; df: dermatofibroma; mel: melanoma; nv: nevo; vasc: lesão vascular.}\par}
+\end{frame}
+
+% ======================================================================
+\section{Conclusões}
+% ======================================================================
+% 10 — Respostas às três perguntas, hipóteses e limitações.
+\begin{frame}{Respostas}                                                      % 10
+  \centering
+  \begin{tikzpicture}[font=\scriptsize]
+    \draw[painel=dexpiBlue] (0, 0) rectangle (9.0, 5.75);
+    \node[nome=dexpiBlue] at (0.12, 5.64) {As perguntas};
+    \foreach \k/\q/\r in {
+        0/{Pré-treinar no domínio compensa a escala?}/{\textbf{Sim, para features congeladas}: no EuroSAT o MAE continuado
+          (83 min) é o melhor LP em todo $k$, à frente do DINOv2 e do SSL4EO-S12. No fine-tuning a vantagem cai a quase zero com $k\geq100$.},
+        1/{Onde as curvas se cruzam?}/{EuroSAT: a partir de $k$=100 a ResNet-50 supervisionada cruza \textbf{alguns} ViTs (supera o
+          MAE IN-1k), mas não o melhor (DINO; C4 pareada \nm{C4-eu-ft-500} p.p.\ em $k$=500). DermaMNIST-C: \textbf{nenhum cruzamento} até o treino inteiro.},
+        2/{A vantagem muda com o domínio?}/{Sim: no domínio desbalanceado a vantagem do SSL sobre o supervisionado
+          \textbf{não diminui} com rótulos (FT: \nm{C4-de-ft-20} $\to$ \nm{C4-de-ft-500} p.p.).},
+        3/{Objetivo, dados ou adaptação?}/{\textbf{Adaptação} $>$ dados do domínio $>$ objetivo $>$ escala:
+          o fine-tuning comprime as diferenças; 110$\times$ mais dados com outra receita (C3) não ajudam, e pioram as features
+          congeladas do EuroSAT.}} {
+      \pgfmathsetmacro{\y}{5.1 - 1.22*\k}
+      \node[font=\scriptsize\bfseries, text=dexpiBlueDark, anchor=north west, inner sep=0pt] at (0.2, \y) {\q};
+      \node[txt, text width=8.5cm, font=\tiny] at (0.2, \y - 0.33) {\r};
+    }
+
+    \draw[painel=dexpiRed] (9.15, 0) rectangle (14.4, 5.75);
+    \node[nome=dexpiRed] at (9.27, 5.64) {Hipóteses e limites};
+    \node[txt, text width=4.95cm] at (9.3, 5.15) {%
+      {\color{dexpiRed}\mdi{close-circle-outline}} DINOv2 vence com poucos rótulos no EuroSAT: refutada no LP, empate no FT\\[3pt]
+      {\color{dexpiGreenDark}\mdi{check-circle-outline}} MAE continuado reduz a distância (C1 $>$ 0) --- e a inverte no LP\\[3pt]
+      {\color{dexpiBlue}\mdi{alert-circle-outline}} vantagem do SSL cai com rótulos: só no EuroSAT\\[8pt]
+      {\color{dexpiBlueDark}\bfseries Limitações}\\[2pt]
+      $\bullet$ busca de hiperparâmetros com 1 semente; o MAE continuado herda os do Controle A\\[1pt]
+      $\bullet$ validação do DermaMNIST-C pequena (5 df, 7 vasc)\\[1pt]
+      $\bullet$ ViTs a 224 px; o EuroSAT sobe de 64 px\\[1pt]
+      $\bullet$ um só orçamento de pré-treino continuado (83--85 min)\\[6pt]
+      {\color{dexpiBlueDark}\mdi{chip}~\bfseries Custo}: 1.174 execuções, $\approx$13 h de GPU L40};
+  \end{tikzpicture}
+
+  \vfill
+  {\raggedleft\tiny\textcolor{gray}{IC 95\% pareados por semente. Código, manifestos e resultados: repositório do trabalho.}\par}
+\end{frame}
+
+\begin{frame}{Referências}                                                    % 11
+  \fontsize{5.2}{6.1}\selectfont
+  \setlength{\parindent}{0pt}
+  \begin{columns}[T, onlytextwidth]
+    \begin{column}{0.32\textwidth}
+      \refgrupo{Auto-supervisão}
+      \refer{He et al.\ (2022). Masked autoencoders are scalable vision learners. CVPR.}
+      \refer{Caron et al.\ (2021). Emerging properties in self-supervised vision Transformers. ICCV.}
+      \refer{Oquab et al.\ (2024). DINOv2: learning robust visual features without supervision. TMLR.}
+      \refer{Reed et al.\ (2022). Self-supervised pretraining improves self-supervised pretraining. WACV.}
+      \refer{Chen et al.\ (2020). Improved baselines with momentum contrastive learning (MoCo v2). arXiv:2003.04297.}
+      \refgrupo{Arquiteturas e regularização}
+      \refer{He et al.\ (2016). Deep residual learning for image recognition. CVPR.}
+      \refer{Dosovitskiy et al.\ (2021). An image is worth 16$\times$16 words. ICLR.}
+      \refer{Zhang et al.\ (2018). mixup: beyond empirical risk minimization. ICLR.}
+      \refer{Yun et al.\ (2019). CutMix. ICCV.}
+      \refer{Cubuk et al.\ (2020). RandAugment. CVPR Workshops.}
+    \end{column}
+    \begin{column}{0.32\textwidth}
+      \refgrupo{Dados}
+      \refer{Helber et al.\ (2019). EuroSAT: a novel dataset and deep learning benchmark for land use and land cover classification. IEEE J-STARS.}
+      \refer{Tschandl, Rosendahl \& Kittler (2018). The HAM10000 dataset. Scientific Data.}
+      \refer{Yang et al.\ (2023). MedMNIST v2. Scientific Data.}
+      \refer{Abhishek, Jain \& Hamarneh (2024). Investigating the quality of DermaMNIST and Fitzpatrick17k dermatological image datasets. Scientific Data.}
+      \refer{Wang et al.\ (2022). SSL4EO-S12: a large-scale multi-modal, multi-temporal dataset for self-supervised learning in Earth observation. arXiv:2211.07044.}
+      \refgrupo{Transferência fora do domínio}
+      \refer{Raghu et al.\ (2019). Transfusion: understanding transfer learning for medical imaging. NeurIPS.}
+      \refer{Kornblith, Shlens \& Le (2019). Do better ImageNet models transfer better? CVPR.}
+      \refer{Kornblith et al.\ (2019). Similarity of neural network representations revisited (CKA). ICML.}
+    \end{column}
+    \begin{column}{0.32\textwidth}
+      \refgrupo{Benchmarks}
+      \refer{Doerrich et al.\ (2024). Rethinking model prototyping through the MedMNIST+ dataset collection. arXiv.}
+      \refer{Marsocci et al.\ (2024). PANGAEA: a global and inclusive benchmark for geospatial foundation models. arXiv.}
+      \refer{Cong et al.\ (2022). SatMAE. NeurIPS.}
+      \refgrupo{Base}
+      \refer{Zhang, Lipton, Li \& Smola (2023). \textit{Dive into Deep Learning}. Cambridge University Press.}
+      \refgrupo{Software}
+      \refer{PyTorch; timm (Wightman); Hugging Face Transformers; scikit-learn; torchgeo (pesos SSL4EO-S12).}
+      \refgrupo{Imagens}
+      \refer{EuroSAT (MIT), dados Copernicus Sentinel-2 modificados; DermaMNIST-C (CC BY 4.0), derivado do HAM10000 (CC BY-NC 4.0).}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% ======================================================================
+\appendix
+\section*{Backup}
+% ======================================================================
+\begin{frame}{B1 --- Hiperparâmetros: grades e escolhas}
+  \centering
+  \input{gen/hp.tex}
+  \vfill
+  {\raggedleft\tiny\textcolor{gray}{Busca em $k=100$, semente 0, conjunto de validação, pela métrica principal; escolhas congeladas antes
+    da fila principal. Em vermelho: escolha na borda da grade.}\par}
+\end{frame}
+
+\begin{frame}{B2 --- EuroSAT: todos os resultados (F1-macro, \%)}
+  \centering
+  {\tiny\setlength{\tabcolsep}{4pt}\renewcommand{\arraystretch}{0.8}\input{gen/tabela_eurosat.tex}}
+  \vfill
+  {\raggedleft\tiny\textcolor{gray}{Média $\pm$ desvio de 5 sementes; em negrito, o melhor de cada coluna e modo.}\par}
+\end{frame}
+
+\begin{frame}{B3 --- DermaMNIST-C: todos os resultados (acur.\ bal., \%)}
+  \centering
+  {\tiny\setlength{\tabcolsep}{4pt}\renewcommand{\arraystretch}{0.8}\input{gen/tabela_dermamnist_c.tex}}
+  \vfill
+  {\raggedleft\tiny\textcolor{gray}{Média $\pm$ desvio de 5 sementes ($k$=5 e 20: 10 sementes nas comparações do backup B6). Com todos
+    os dados, LP e kNN são determinísticos (desvio 0).}\par}
+\end{frame}
+
+\begin{frame}{B4 --- Pooling: CLS $\times$ [CLS; média dos patches]}
+  \centering
+  \begin{tikzpicture}[font=\scriptsize]
+    \draw[painel=dexpiBlue] (0, 0) rectangle (7.1, 5.75);
+    \node[nome=dexpiBlue] at (0.12, 5.64) {\mdi{satellite-variant}~EuroSAT, linear probe (F1, \%)};
+    \begin{scope}[shift={(0.55, 2.9)}] \input{gen/curvas_pool_eurosat.tex} \end{scope}
+    \draw[painel=dexpiGreenDark] (7.3, 0) rectangle (14.4, 5.75);
+    \node[nome=dexpiGreenDark] at (7.42, 5.64) {\mdi{microscope}~DermaMNIST-C, linear probe (bal., \%)};
+    \begin{scope}[shift={(7.85, 2.9)}] \input{gen/curvas_pool_dermamnist_c.tex} \end{scope}
+    \node[ideia, text width=6.8cm, align=left] at (0.15, 1.75) {\input{gen/pool_texto_eurosat.tex}};
+    \node[ideia, text width=6.8cm, align=left] at (7.45, 1.75) {\input{gen/pool_texto_dermamnist_c.tex}};
+  \end{tikzpicture}
+  \vfill
+  {\raggedleft\tiny\textcolor{gray}{Análise extra, depois dos resultados principais: o artigo do DINOv2 avalia o linear probe com
+    [CLS; média dos patches]. Mesma busca de $C$, mesmas sementes.}\par}
+\end{frame}
+
+\begin{frame}{B5 --- kNN, CKA e SSL4EO-S12}
+  \centering
+  \input{gen/b5.tex}
+  \vfill
+  {\raggedleft\tiny\textcolor{gray}{kNN: 20 vizinhos, cosseno. CKA linear (Kornblith et al., 2019).
+    SSL4EO-S12: ResNet-50 MoCo v2, Sentinel-2 RGB, entrada em [0, 1].}\par}
+\end{frame}
+
+\begin{frame}{B6 --- DermaMNIST-C com 10 sementes ($k$ = 5 e 20)}
+  \centering
+  {\renewcommand{\arraystretch}{0.85}\input{gen/b6.tex}}
+  \vfill
+  {\raggedleft\tiny\textcolor{gray}{Sementes 5--9 rodadas depois dos resultados principais, com os mesmos hiperparâmetros congelados.}\par}
+\end{frame}
+
+\end{document}

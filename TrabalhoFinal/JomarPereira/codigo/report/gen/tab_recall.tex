@@ -1,0 +1,21 @@
+\begin{tabular}{lrrrrrrr}\toprule
+classe & akiec & bcc & bkl & df & mel & nv & vasc\\\midrule
+imagens no teste & 35 & 44 & 105 & 8 & 70 & 948 & 17\\\midrule
+\multicolumn{8}{l}{\textit{fine-tuning}}\\
+\quad ResNet-18 do zero & 54 & 61 & 51 & 78 & 52 & 78 & 89\\
+\quad ResNet-50 sup. & 61 & 78 & 79 & 90 & 71 & 93 & 87\\
+\quad ResNet-50 sup. + Regul. & 55 & 82 & 68 & 100 & 57 & 51 & 99\\
+\quad MAE IN-1k (Controle A) & 61 & 82 & 77 & 90 & 77 & 95 & 95\\
+\quad MAE continuado & 69 & 85 & 82 & 100 & 77 & 96 & 95\\
+\quad DINO IN-1k (Controle B) & 69 & 86 & 81 & 98 & 71 & 97 & 100\\
+\quad DINOv2 & 65 & 88 & 78 & 98 & 76 & 96 & 95\\
+\addlinespace
+\multicolumn{8}{l}{\textit{linear probe}}\\
+\quad ResNet-50 sup. & 37 & 55 & 53 & 38 & 49 & 89 & 71\\
+\quad MAE IN-1k (Controle A) & 46 & 66 & 61 & 88 & 59 & 89 & 65\\
+\quad MAE continuado & 54 & 64 & 72 & 62 & 64 & 92 & 82\\
+\quad DINO IN-1k (Controle B) & 54 & 75 & 68 & 62 & 63 & 90 & 76\\
+\quad DINOv2 & 49 & 75 & 65 & 88 & 67 & 91 & 82\\
+\quad DINO [CLS; média] & 49 & 68 & 70 & 50 & 60 & 93 & 59\\
+\quad DINOv2 [CLS; média] & 46 & 64 & 58 & 88 & 61 & 94 & 71\\
+\bottomrule\end{tabular}

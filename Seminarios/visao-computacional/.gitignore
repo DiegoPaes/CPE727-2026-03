@@ -1,0 +1,11 @@
+build/
+build.log
+tools/.cache/
+main.aux
+main.log
+main.fls
+main.fdb_latexmk
+main.nav
+main.out
+main.snm
+main.toc

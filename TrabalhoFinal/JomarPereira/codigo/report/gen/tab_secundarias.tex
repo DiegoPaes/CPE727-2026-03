@@ -1,0 +1,22 @@
+\begin{tabular}{lrrrrrrrr}\toprule
+ & \multicolumn{4}{c}{linear probe} & \multicolumn{4}{c}{fine-tuning}\\
+\cmidrule(lr){2-5}\cmidrule(lr){6-9}
+modelo & 5 & 20 & 100 & 500/todos & 5 & 20 & 100 & 500/todos\\\midrule
+\multicolumn{9}{l}{\textit{EuroSAT, acurácia (\%)}}\\
+\quad ResNet-18 do zero & -- & -- & -- & -- & 49{,}1 & 69{,}2 & 85{,}9 & 92{,}8\\
+\quad ResNet-50 sup. & 72{,}8 & 85{,}5 & 92{,}3 & 94{,}6 & 72{,}1 & 86{,}0 & 95{,}3 & 97{,}9\\
+\quad ResNet-50 sup. + Regul. & -- & -- & -- & -- & 77{,}0 & 88{,}9 & 96{,}2 & 97{,}5\\
+\quad MAE IN-1k (Controle A) & 76{,}0 & 86{,}1 & 92{,}4 & 95{,}5 & 70{,}6 & 87{,}9 & 95{,}4 & 97{,}7\\
+\quad MAE continuado & 90{,}2 & 94{,}5 & 97{,}1 & 97{,}9 & 80{,}4 & 91{,}0 & 96{,}3 & 98{,}0\\
+\quad DINO IN-1k (Controle B) & 86{,}1 & 92{,}5 & 95{,}4 & 97{,}0 & 82{,}4 & 91{,}7 & 96{,}7 & 98{,}3\\
+\quad DINOv2 & 77{,}6 & 88{,}2 & 93{,}1 & 95{,}3 & 82{,}6 & 90{,}4 & 96{,}7 & 98{,}1\\
+\addlinespace
+\multicolumn{9}{l}{\textit{DermaMNIST-C, AUC-macro (\%)}}\\
+\quad ResNet-18 do zero & -- & -- & -- & -- & 64{,}3 & 80{,}9 & 90{,}9 & 93{,}3\\
+\quad ResNet-50 sup. & 66{,}8 & 80{,}4 & 89{,}1 & 92{,}6 & 82{,}2 & 91{,}0 & 95{,}5 & 98{,}0\\
+\quad ResNet-50 sup. + Regul. & -- & -- & -- & -- & 81{,}6 & 89{,}8 & 95{,}5 & 96{,}6\\
+\quad MAE IN-1k (Controle A) & 79{,}8 & 87{,}1 & 92{,}6 & 95{,}7 & 81{,}9 & 91{,}3 & 96{,}0 & 98{,}7\\
+\quad MAE continuado & 85{,}1 & 90{,}8 & 94{,}8 & 96{,}3 & 85{,}4 & 93{,}0 & 96{,}6 & 99{,}0\\
+\quad DINO IN-1k (Controle B) & 83{,}4 & 90{,}3 & 94{,}5 & 96{,}5 & 85{,}1 & 92{,}8 & 96{,}5 & 99{,}1\\
+\quad DINOv2 & 81{,}2 & 87{,}8 & 92{,}6 & 95{,}9 & 84{,}9 & 92{,}6 & 96{,}9 & 99{,}0\\
+\bottomrule\end{tabular}

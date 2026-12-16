@@ -1,0 +1,27 @@
+# Versões exatas das bibliotecas com que os resultados da dissertação foram
+# gerados (Python 3.14). Instalar estas versões é o que garante que outra
+# pessoa -- ou você mesmo daqui a um ano -- obtenha os mesmos números.
+#
+# Instalação (ver README.md):  pip install -r requirements.txt
+
+# dados
+pandas==3.0.2
+numpy==2.4.4
+pyarrow==25.0.1
+requests==2.33.1
+yfinance==1.6.0
+
+# modelos
+scikit-learn==1.9.1
+optuna==5.0.0
+torch==2.14.1
+
+# gráficos e notebooks
+matplotlib==3.10.9
+ipykernel==7.2.0
+
+# testes
+pytest==8.4.2
+
+# o próprio pacote do projeto (src/tese), em modo editável
+-e .

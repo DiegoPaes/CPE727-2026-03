@@ -1,0 +1,1688 @@
+%--------------------------------------------------------
+% DEXPI Beamer Theme
+%--------------------------------------------------------
+% Copyright (c) 2026 DEXPI e.V.
+%
+% This work is licensed under the Creative Commons Attribution-ShareAlike 4.0
+% International License (CC BY-SA 4.0).
+%
+% You are free to:
+%   - Share: copy and redistribute the material in any medium or format
+%   - Adapt: remix, transform, and build upon the material for any purpose
+%
+% Under the following terms:
+%   - Attribution: You must give appropriate credit to DEXPI e.V.,
+%     provide a link to the license, and indicate if changes were made.
+%   - ShareAlike: If you remix, transform, or build upon the material,
+%     you must distribute your contributions under the same license.
+%
+% Full license text:
+%   https://creativecommons.org/licenses/by-sa/4.0/
+%
+%  Author: Michael Wiedau
+%--------------------------------------------------------
+%--------------------------------------------------------
+%    PACKAGES AND THEMES
+%--------------------------------------------------------
+
+\documentclass[aspectratio=169,xcolor=dvipsnames]{beamer}
+\usetheme{DEXPI}
+\usepackage{hyperref}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{pgfgantt}
+\usepackage[portuguese]{babel}
+\usepackage{tikz}
+\usepackage{ragged2e}
+\usepackage{circuitikz}
+\usetikzlibrary{shapes.geometric,calc,positioning}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.10}
+\usepackage{color}
+\definecolor{marker_done_color}{RGB}{0,180,0}
+\usepackage{qrcode}
+\newcommand{\hrefcol}[2]{\textcolor{cyan}{\href{#1}{#2}}}
+% adicionar o numero na lista final da apresentação
+\setbeamertemplate{bibliography item}{\insertbiblabel}
+% Bloco vermelho
+\newenvironment{redblock}[1]{%
+  \setbeamercolor{block title}{bg=red!75!black, fg=white}%
+  \setbeamercolor{block body}{bg=red!10, fg=black}%
+  \begin{block}{#1}%
+}{%
+  \end{block}%
+}
+% Bloco verde
+\newenvironment{greenblock}[1]{%
+  \setbeamercolor{block title}{bg=green!50!black, fg=white}%
+  \setbeamercolor{block body}{bg=green!10, fg=black}%
+  \begin{block}{#1}%
+}{%
+  \end{block}%
+}
+% Bloco laranja
+\newenvironment{orangeblock}[1]{%
+  \setbeamercolor{block title}{bg=orange!80!black, fg=white}%
+  \setbeamercolor{block body}{bg=orange!15, fg=black}%
+  \begin{block}{#1}%
+}{%
+  \end{block}%
+}
+% Bloco lilás
+\newenvironment{purpleblock}[1]{%
+  \setbeamercolor{block title}{bg=violet!70!black, fg=white}%
+  \setbeamercolor{block body}{bg=violet!12, fg=black}%
+  \begin{block}{#1}%
+}{%
+  \end{block}%
+}
+%--------------------------------------------------------
+%    TITLE PAGE
+%--------------------------------------------------------
+
+\title{Transformers}
+\subtitle{CPE727 - Aprendizado Profundo}
+\author{Camila Bueno / Heiner López}
+\institute{Programa de Engenharia Elétrica (COPPE/PEE) }
+\date{\today}
+
+%--------------------------------------------------------
+%    PRESENTATION SLIDES
+%--------------------------------------------------------
+
+\begin{document}
+\begin{frame}[plain]
+    \titlepage
+\end{frame}
+
+\begin{frame}{Conteúdo da Apresentação}
+    % Throughout your presentation, if you choose to use \section{} and \subsection{} commands, these will automatically be printed on this slide as an overview of your presentation
+    \tableofcontents
+\end{frame}
+
+%--------------------------------------------------------
+\section{Introdução}
+%--------------------------------------------------------
+\begin{frame}{Evolução do NLP}
+    % Inserir figura no centro do slide
+    \begin{center}
+        \includegraphics[width=0.75\textwidth]{img/_fig_int_01.png}
+    \end{center}
+    % Colocar fonte da figura
+    \begin{flushleft}
+        \tiny Fonte: \url{https://commtelnetworks.com/}
+    \end{flushleft}
+\end{frame}
+%--------------------------------------------------------
+\begin{frame}{Limitações dos modelos recorrentes}
+    % Inserir figura no centro do slide
+    \begin{center}
+        \includegraphics[width=0.75\textwidth]{img/_fig_int_02.png}
+    \end{center}
+    % Colocar fonte da figura
+    \begin{flushleft}
+        \tiny Fonte: \url{https://web.stanford.edu/class/cs224n/}
+    \end{flushleft}
+
+\end{frame}
+%--------------------------------------------------------
+\begin{frame}{Limitações dos modelos recorrentes}
+    % Inserir figura no centro do slide
+    \begin{center}
+        \includegraphics[width=0.75\textwidth]{img/_fig_int_03.png}
+    \end{center}
+    % Colocar fonte da figura
+    \begin{flushleft}
+        \tiny Fonte: \url{https://web.stanford.edu/class/cs224n/}
+    \end{flushleft}
+
+\end{frame}
+%--------------------------------------------------------
+\begin{frame}{Limitações dos modelos recorrentes}
+    % Inserir figura no centro do slide
+    \begin{center}
+        \includegraphics[width=0.75\textwidth]{img/_fig_int_04.png}
+    \end{center}
+    % Colocar fonte da figura
+    \begin{flushleft}
+        \tiny Fonte: \url{https://web.stanford.edu/class/cs224n/}
+    \end{flushleft}
+
+\end{frame}
+%--------------------------------------------------------
+\begin{frame}{Limitações dos modelos recorrentes}
+    % Inserir figura no centro do slide
+    \begin{center}
+        \includegraphics[width=0.75\textwidth]{img/_fig_int_05.png}
+    \end{center}
+    % Colocar fonte da figura
+    \begin{flushleft}
+        \tiny Fonte: \url{https://web.stanford.edu/class/cs224n/}
+    \end{flushleft}
+
+\end{frame}
+%--------------------------------------------------------
+\begin{frame}{Limitações dos modelos recorrentes}
+    % Inserir figura no centro do slide
+    \begin{center}
+        \includegraphics[width=0.75\textwidth]{img/_fig_int_06.png}
+    \end{center}
+    % Colocar fonte da figura
+    \begin{flushleft}
+        \tiny Fonte: \url{https://web.stanford.edu/class/cs224n/}
+    \end{flushleft}
+
+\end{frame}
+%--------------------------------------------------------
+\begin{frame}{Limitações dos modelos recorrentes}
+
+\begin{columns}[T,onlytextwidth]
+
+\begin{column}{0.48\textwidth}
+\begin{block}{\textbf{Dependências distantes}}
+\scriptsize
+A informação é transmitida de um passo ao outro. Para influenciar uma palavra distante, ela precisa atravessar muitos passos. Durante o treinamento, isso pode dificultar a preservação da informação. Os gradientes também podem desaparecer ou "explodir".
+\end{block}
+\end{column}
+
+\begin{column}{0.48\textwidth}
+\begin{block}{\textbf{Processamento sequencial}}
+\scriptsize
+Para processar uma posição, a RNN depende do estado calculado na posição anterior
+Por isso, não consegue processar todas as posições em paralelo da mesma forma que o Transformer durante o treinamento.
+\end{block}
+\end{column}
+
+\end{columns}
+
+\vspace{0.2cm}
+
+\begin{redblock}{\textbf{LSTMs e GRUs amenizam, mas não resolvem o problema}}
+\scriptsize
+Elas ajudam a controlar o fluxo de informação, melhoram algumas dificuldades das RNNs para guardar informação, mas ainda processam os tokens um após o outro, mantendo o processamento sequencial.
+\end{redblock}
+
+\vfill
+{\tiny Fontes: Jurafsky e Martin, cap. 13.}
+
+\end{frame}
+%--------------------------------------------------------
+\begin{frame}{Evolução dos modelos para sequências}
+\small
+\begin{columns}[T,onlytextwidth]
+\begin{column}{0.24\textwidth}
+\centering \textbf{RNN / LSTM}\\[.12cm]
+\scriptsize Processamento recorrente, com dependência sequencial.
+\end{column}
+\begin{column}{0.24\textwidth}
+\centering \textbf{Atenção}\\[.12cm]
+\scriptsize O modelo consulta diferentes posições da entrada.
+\end{column}
+\begin{column}{0.24\textwidth}
+\centering \textbf{Transformer}\\[.12cm]
+\scriptsize Baseado inteiramente em mecanismos de atenção, sem recorrência.
+\end{column}
+\begin{column}{0.24\textwidth}
+\centering \textbf{Variantes}\\[.12cm]
+\scriptsize Encoder-only, decoder-only e encoder--decoder.
+\end{column}
+\end{columns}
+\vspace{.55cm}
+\centering
+\begin{tikzpicture}[>=stealth, every node/.style={font=\scriptsize}]
+\draw[->,thick] (0,0) -- (10.9,0);
+\foreach \x/\yr/\txt in {
+  .7/1990/RNNs,
+  3.15/2014/Atenção + Seq2Seq,
+  5.6/2017/Transformer,
+  8.0/2018/GPT e BERT,
+  10.0/2020/Expans\~ao dos LLMs}
+ {\draw (\x,-.11) -- (\x,.11);
+  \node[above=2mm,align=center,text width=2.0cm] at (\x,0) {\textbf{\yr}\\\txt};}
+\end{tikzpicture}
+\vfill
+{\tiny Fontes: Bahdanau et al. (2015); Vaswani et al. (2017);
+Jurafsky e Martin (2026). Datas representam marcos aproximados.}
+\end{frame}
+%--------------------------------------------------------
+\begin{frame}{Transformers: como o modelo processa texto?}
+
+\begin{block}{\textbf{O desafio}}
+Uma palavra pode depender de outras palavras da mesma frase para ser interpretada.
+Nas redes recorrentes, a sequência é processada passo a passo.
+\end{block}
+\vspace{0.2cm}
+
+\begin{block}{\textbf{A ideia do Transformer}}
+O Transformer usa \textbf{atenção} para combinar informações de diferentes posições da sequência. Isso permite processar todos os tokens simultaneamente durante o treinamento.
+\end{block}
+\vspace{0.2cm}
+
+\begin{center}
+\large
+Nesta apresentação, veremos como essa ideia funciona
+e quais são os principais componentes da arquitetura.
+\end{center}
+
+\vfill
+{\tiny Fonte: Jurafsky e Martin, \textit{Speech and Language Processing}, cap. 7.}
+
+\end{frame}
+%--------------------------------------------------------
+\section{Transformer}
+% --------------------------------------------------------
+\begin{frame}{Transformer: o artigo que introduziu a arquitetura}
+\small
+\begin{block}{\textbf{Attention Is All You Need} --- Vaswani et al. (2017)}
+Propôs uma arquitetura \textbf{encoder--decoder} para tradução automática que utiliza mecanismos de atenção, \textbf{sem camadas recorrentes ou convolucionais}.
+\end{block}
+
+\begin{columns}[T,onlytextwidth]
+\begin{column}{0.48\textwidth}
+\begin{block}{\textbf{Antes}}
+\begin{itemize}
+\item RNNs e LSTMs processavam a sequência passo a passo.
+\item Posições distantes difíceis de aprender.
+\item A recorrência limitava o paralelismo entre posições.
+\end{itemize}
+\end{block}
+\end{column}
+
+\begin{column}{0.48\textwidth}
+\begin{block}{\textbf{Proposta}}
+\begin{itemize}
+\item Relacionar posições por \textit{self-attention}.
+\item Usar atenção entre entrada e saída (\textit{cross-attention}).
+\item Processar posições da sequência em paralelo no treinamento.
+\end{itemize}
+\end{block}
+\end{column}
+\end{columns}
+\vfill
+{\scriptsize \textbf{Ideia central:} cada posição pode combinar informações de outras posições sem percorrer uma cadeia recorrente.}
+
+{\tiny Fonte: Vaswani et al. (2017), \textit{Attention Is All You Need}.}
+\end{frame}
+
+%--------------------------------------------------------
+\section{Arquitetura Geral}
+%--------------------------------------------
+\begin{frame}{Arquitetura Geral - Encoder}
+    \begin{columns}[T] % [T] alinha pelo topo; [c] centraliza
+        % --- Coluna 1: Texto ---
+        \begin{column}{0.58\textwidth}
+            \begin{block}{\small \textbf{Multi-Head Attention}}
+                \small Mecanismo que permite que cada token de uma frase "olhe" para os outros tokens ao redor para entender o contexto.
+            \end{block}
+            \begin{block}{\small \textbf{Add \& Norm (1)}}
+                \small A saída da atenção é somada à entrada original (conexão residual) e normalizada para estabilizar o treinamento.
+            \end{block}
+        \end{column}
+        % --- Coluna 2: Figura + Fonte ---
+        \begin{column}{0.38\textwidth}
+            % O \vspace{0pt} força o alinhamento do topo
+            \vspace{0pt}
+            \centering
+            % Cria uma caixa que se ajusta ao tamanho da imagem
+            \begin{minipage}{\linewidth}
+                \centering
+                % A Figura
+                \includegraphics[scale=0.43]{img/_fig_arq_01.png}\par
+                % A Fonte (começa embaixo da imagem)
+                \vspace{0.1cm}
+                % Alinhamento do texto
+                \raggedright 
+                {\scriptsize 
+                    \tiny{\textbf{Fonte:}} Vaswani et al. (2017), \textit{Attention is all you need}
+                }
+            \end{minipage}
+        \end{column}
+    \end{columns}
+\end{frame}
+%--------------------------------------------
+\begin{frame}{Arquitetura Geral - Encoder}
+    \begin{columns}[T] % [T] alinha pelo topo; [c] centraliza
+        % --- Coluna 1: Texto ---
+        \begin{column}{0.58\textwidth}
+            \begin{block}{\small \textbf{Feed Forward}}
+                \small O sinal passa por uma rede neural densa que processa as informações individualmente, adicionando não-linearidade.
+            \end{block}
+            \begin{block}{\small \textbf{Add \& Norm (2)}}
+                \small O resultado é somado à entrada da etapa anterior (nova conexão residual) e normalizado novamente, gerando a saída final do bloco.
+            \end{block}
+        \end{column}
+        % --- Coluna 2: Figura + Fonte ---
+        \begin{column}{0.38\textwidth}
+            % O \vspace{0pt} força o alinhamento do topo
+            \vspace{0pt}
+            \centering
+            % Cria uma caixa que se ajusta ao tamanho da imagem
+            \begin{minipage}{\linewidth}
+                \centering
+                % A Figura
+                \includegraphics[scale=0.43]{img/_fig_arq_01.png}\par
+                % A Fonte (começa embaixo da imagem)
+                \vspace{0.1cm}
+                % Alinhamento do texto
+                \raggedright 
+                {\scriptsize 
+                    \tiny{\textbf{Fonte:}} Vaswani et al. (2017), \textit{Attention is all you need}
+                }
+            \end{minipage}
+        \end{column}
+    \end{columns}
+\end{frame}
+%--------------------------------------------
+\begin{frame}{Arquitetura Geral - Decoder}
+    \begin{columns}[T] % [T] alinha pelo topo; [c] centraliza
+        % --- Coluna 1: Texto ---
+        \begin{column}{0.58\textwidth}
+            \begin{redblock}{\small \textbf{Masked Attention}}
+                \small Processa os tokens já gerados (entrada deslocada), impedindo que o modelo "veja" palavras futuras.
+            \end{redblock}
+            \begin{redblock}{\small \textbf{Add \& Norm (1, 2 e 3)}}
+                \small Soma a entrada original (residual) e normaliza.
+            \end{redblock}
+            \begin{redblock}{\small \textbf{Feed-Forward}}
+                \small Passa os dados por uma rede neural densa (processamento não-linear).
+            \end{redblock}
+        \end{column}
+        % --- Coluna 2: Figura + Fonte ---
+        \begin{column}{0.38\textwidth}
+            % O \vspace{0pt} força o alinhamento do topo
+            \vspace{0pt}
+            \centering
+            % Cria uma caixa que se ajusta ao tamanho da imagem
+            \begin{minipage}{\linewidth}
+                \centering
+                % A Figura
+                \includegraphics[scale=0.32]{img/_fig_arq_02.png}\par
+                % A Fonte (começa embaixo da imagem)
+                \vspace{0.1cm}
+                % Alinhamento do texto
+                \raggedright 
+                {\scriptsize 
+                    \tiny{\textbf{Fonte:}} Vaswani et al. (2017), \textit{Attention is all you need}
+                }
+            \end{minipage}
+        \end{column}
+    \end{columns}
+\end{frame}
+%--------------------------------------------
+\begin{frame}{Arquitetura Geral - Entrada do Encoder}
+    \begin{columns}[T] % [T] alinha pelo topo; [c] centraliza
+        % --- Coluna 1: Texto ---
+        \begin{column}{0.58\textwidth}
+            \begin{greenblock}{\small \textbf{Inputs}}
+                \small A sequência completa de palavras (ou \textit{tokens}) de entrada (ex: a frase original em português).
+            \end{greenblock}
+            \begin{greenblock}{\small \textbf{Input Embedding}}
+                \small As palavras são convertidas em vetores numéricos densos.
+            \end{greenblock}
+            \begin{greenblock}{\small \textbf{Soma (+)}}
+                \small O\textit{ Positional Encoding} é somado aos vetores de embedding para injetar a informação de posição (ordem) das palavras na frase.
+            \end{greenblock}
+        \end{column}
+        % --- Coluna 2: Figura + Fonte ---
+        \begin{column}{0.38\textwidth}
+            % O \vspace{0pt} força o alinhamento do topo
+            \vspace{0pt}
+            \centering
+            % Cria uma caixa que se ajusta ao tamanho da imagem
+            \begin{minipage}{\linewidth}
+                \centering
+                % A Figura
+                \includegraphics[scale=0.19]{img/_fig_arq_03.png}\par
+                % A Fonte (começa embaixo da imagem)
+                \vspace{0.1cm}
+                % Alinhamento do texto
+                \raggedright 
+                {\scriptsize 
+                    \tiny{\textbf{Fonte:}} Vaswani et al. (2017), \textit{Attention is all you need}
+                }
+            \end{minipage}
+        \end{column}
+    \end{columns}
+\end{frame}
+%--------------------------------------------
+\begin{frame}{Arquitetura Geral - Entrada do Decoder}
+    \begin{columns}[T] % [T] alinha pelo topo; [c] centraliza
+        % --- Coluna 1: Texto ---
+        \begin{column}{0.58\textwidth}
+            \begin{greenblock}{\small \textbf{Outputs (shifted right)}}
+                \small A sequência de saída esperada, mas deslocada uma posição para a direita e com um \textit{token} de início ($<$START$>$).
+            \end{greenblock}
+            \begin{greenblock}{\small \textbf{Output Embedding}}
+                \small Os \textit{tokens} deslocados também são convertidos em vetores.
+            \end{greenblock}
+            \begin{greenblock}{\small \textbf{Soma (+)}}
+                \small O \textit{Positional Encoding} é somado a esses vetores, garantindo a noção de ordem na sequência gerada.
+            \end{greenblock}
+        \end{column}
+        % --- Coluna 2: Figura + Fonte ---
+        \begin{column}{0.38\textwidth}
+            % O \vspace{0pt} força o alinhamento do topo
+            \vspace{0pt}
+            \centering
+            % Cria uma caixa que se ajusta ao tamanho da imagem
+            \begin{minipage}{\linewidth}
+                \centering
+                % A Figura
+                \includegraphics[scale=0.19]{img/_fig_arq_03.png}\par
+                % A Fonte (começa embaixo da imagem)
+                \vspace{0.1cm}
+                % Alinhamento do texto
+                \raggedright 
+                {\scriptsize 
+                    \tiny{\textbf{Fonte:}} Vaswani et al. (2017), \textit{Attention is all you need}
+                }
+            \end{minipage}
+        \end{column}
+    \end{columns}
+\end{frame}
+%--------------------------------------------
+\begin{frame}{Arquitetura Geral - Saida do Decoder}
+    \begin{columns}[T] % [T] alinha pelo topo; [c] centraliza
+        % --- Coluna 1: Texto ---
+        \begin{column}{0.58\textwidth}
+            \begin{orangeblock}{\small \textbf{Saida da pilha}}
+                \small O vetor processado (que contém o contexto da frase gerada e da entrada do encoder) sai do bloco empilhado.
+            \end{orangeblock}
+            \begin{orangeblock}{\small \textbf{Camada Linear (Linear)}}
+                \small Este vetor é projetado para um tamanho igual ao do vocabulário do modelo.
+            \end{orangeblock}
+            \begin{orangeblock}{\small \textbf{Softmax}}
+                \small Aplica uma função matemática que transforma esses valores em probabilidades.
+            \end{orangeblock}
+        \end{column}
+        % --- Coluna 2: Figura + Fonte ---
+        \begin{column}{0.38\textwidth}
+            % O \vspace{0pt} força o alinhamento do topo
+            \vspace{0pt}
+            \centering
+            % Cria uma caixa que se ajusta ao tamanho da imagem
+            \begin{minipage}{\linewidth}
+                \centering
+                % A Figura
+                \includegraphics[scale=0.19]{img/_fig_arq_03.png}\par
+                % A Fonte (começa embaixo da imagem)
+                \vspace{0.1cm}
+                % Alinhamento do texto
+                \raggedright 
+                {\scriptsize 
+                    \tiny{\textbf{Fonte:}} Vaswani et al. (2017), \textit{Attention is all you need}
+                }
+            \end{minipage}
+        \end{column}
+    \end{columns}
+\end{frame}
+%--------------------------------------------
+\begin{frame}{Arquitetura Geral - Saida do Decoder}
+    \begin{columns}[T] % [T] alinha pelo topo; [c] centraliza
+        % --- Coluna 1: Texto ---
+        \begin{column}{0.58\textwidth}
+            \begin{orangeblock}{\small \textbf{Output Probabilities}}
+                \small A palavra com a maior probabilidade é escolhida como a previsão.
+            \end{orangeblock}
+        \end{column}
+        % --- Coluna 2: Figura + Fonte ---
+        \begin{column}{0.38\textwidth}
+            % O \vspace{0pt} força o alinhamento do topo
+            \vspace{0pt}
+            \centering
+            % Cria uma caixa que se ajusta ao tamanho da imagem
+            \begin{minipage}{\linewidth}
+                \centering
+                % A Figura
+                \includegraphics[scale=0.19]{img/_fig_arq_03.png}\par
+                % A Fonte (começa embaixo da imagem)
+                \vspace{0.1cm}
+                % Alinhamento do texto
+                \raggedright 
+                {\scriptsize 
+                    \tiny{\textbf{Fonte:}} Vaswani et al. (2017), \textit{Attention is all you need}
+                }
+            \end{minipage}
+        \end{column}
+    \end{columns}
+\end{frame}
+%--------------------------------------------
+\begin{frame}{Arquitetura Geral - Cross-Attention}
+    \begin{columns}[T] % [T] alinha pelo topo; [c] centraliza
+        % --- Coluna 1: Texto ---
+        \begin{column}{0.58\textwidth}
+            \begin{purpleblock}{\small \textbf{Memória da Entrada}}
+                \small O \textit{Encoder} gera uma representação completa e contextualizada da frase original.
+            \end{purpleblock}
+            \begin{purpleblock}{\small \textbf{Fluxo de Informação}}
+                \small Essa representação é enviada para todas as camadas do \textit{Decoder}.
+            \end{purpleblock}
+            \begin{purpleblock}{\small \textbf{Foco Direcionado}}
+                \small O \textit{Decoder} usa essa conexão para buscar na frase de entrada as informações mais relevantes para o passo atual.
+            \end{purpleblock}
+        \end{column}
+        % --- Coluna 2: Figura + Fonte ---
+        \begin{column}{0.38\textwidth}
+            % O \vspace{0pt} força o alinhamento do topo
+            \vspace{0pt}
+            \centering
+            % Cria uma caixa que se ajusta ao tamanho da imagem
+            \begin{minipage}{\linewidth}
+                \centering
+                % A Figura
+                \includegraphics[scale=0.19]{img/_fig_arq_04.png}\par
+                % A Fonte (começa embaixo da imagem)
+                \vspace{0.1cm}
+                % Alinhamento do texto
+                \raggedright 
+                {\scriptsize 
+                    \tiny{\textbf{Fonte:}} Vaswani et al. (2017), \textit{Attention is all you need}
+                }
+            \end{minipage}
+        \end{column}
+    \end{columns}
+\end{frame}
+%--------------------------------------------
+\begin{frame}{Arquitetura Geral - Cross-Atention}
+    \begin{columns}[T] % [T] alinha pelo topo; [c] centraliza
+        % --- Coluna 1: Texto ---
+        \begin{column}{0.58\textwidth}
+            \begin{purpleblock}{\small \textbf{Combinação}}
+                \small A saída une o contexto do que já foi gerado com as informações da entrada original, garantindo coerência.
+            \end{purpleblock}
+        \end{column}
+        % --- Coluna 2: Figura + Fonte ---
+        \begin{column}{0.38\textwidth}
+            % O \vspace{0pt} força o alinhamento do topo
+            \vspace{0pt}
+            \centering
+            % Cria uma caixa que se ajusta ao tamanho da imagem
+            \begin{minipage}{\linewidth}
+                \centering
+                % A Figura
+                \includegraphics[scale=0.19]{img/_fig_arq_04.png}\par
+                % A Fonte (começa embaixo da imagem)
+                \vspace{0.1cm}
+                % Alinhamento do texto
+                \raggedright 
+                {\scriptsize 
+                    \tiny{\textbf{Fonte:}} Vaswani et al. (2017), \textit{Attention is all you need}
+                }
+            \end{minipage}
+        \end{column}
+    \end{columns}
+\end{frame}
+%--------------------------------------------------------
+\section{Attention}
+% --------------------------------------------------------
+\begin{frame}{Mecanismo de Atenção: intuição}
+\small
+\begin{block}{\textbf{Por que a atenção é útil?}}
+O significado de um \textit{token} depende do contexto. A atenção permite combinar informações de \textbf{outras posições da mesma sequência} para construir sua representação.
+\end{block}
+\centering
+\begin{tikzpicture}[node distance=0.1cm, every node/.style={font=\small}]
+  \node[draw,rounded corners,fill=blue!9,minimum width=1.55cm,minimum height=.85cm] (a) at (-5.15,0) {O operador};
+  \node[draw,rounded corners,fill=blue!9,minimum width=1.55cm,minimum height=.85cm] (b) at (-2.48,0) {detectou};
+  \node[draw,rounded corners,fill=orange!28,minimum width=1.55cm,minimum height=.85cm] (c) at (.2,0) {vazamento};
+  \node[draw,rounded corners,fill=blue!9,minimum width=1.55cm,minimum height=.85cm] (d) at (2.87,0) {de gás};
+  \draw[->,thick,orange!85!black,bend left=-45] (c.north) to (a.north);
+  \draw[->,thick,orange!85!black,bend left=-28] (c.north) to (b.north);
+  \draw[->,thick,orange!85!black,bend right=30] (c.south) to (d.south);
+\end{tikzpicture}
+\begin{block}{\textbf{O que acontece?}}
+Para representar \textbf{``vazamento''}, a rede pode atribuir pesos diferentes a \textbf{``detectou''}, \textbf{``operador''} e \textbf{``gás''}. Esses pesos são calculados a partir da própria entrada.
+\end{block}
+\vfill
+{\tiny Fonte: Jurafsky e Martin, \textit{Speech and Language Processing}, cap. 7.}
+\end{frame}
+%--------------------------------------------------------
+\begin{frame}{Mecanismo de Atenção: \textit{Query}, \textit{Key} e \textit{Value}}
+\footnotesize
+\begin{columns}[T,onlytextwidth]
+\begin{column}{0.48\textwidth}
+\begin{block}{\textbf{Query (Q)}}
+Qual informação determinada posição \textbf{procura} nas demais?
+\end{block}
+\begin{block}{\textbf{Key (K)}}
+Quais \textbf{características} cada posição oferece para comparação?
+\end{block}
+\begin{block}{\textbf{Value (V)}}
+Qual informação será combinada na \textbf{nova representação}?
+\end{block}
+\end{column}
+\begin{column}{0.48\textwidth}
+\centering
+\begin{tikzpicture}[node distance=.7cm,>=stealth, every node/.style={font=\scriptsize}]
+  \node[draw,rounded corners,fill=blue!10,minimum width=2.5cm,minimum height=.55cm] (x) {Vetores de entrada $X$};
+  \node[draw,rounded corners,fill=green!15,minimum width=.7cm,below left=.65cm and .65cm of x] (q) {$Q$};
+  \node[draw,rounded corners,fill=green!15,minimum width=.7cm,below=.65cm of x] (k) {$K$};
+  \node[draw,rounded corners,fill=green!15,minimum width=.7cm,below right=.65cm and .65cm of x] (v) {$V$};
+  \draw[->] (x) -- (q); \draw[->] (x) -- (k); \draw[->] (x) -- (v);
+  \node[draw,rounded corners,fill=orange!16,minimum width=3.1cm,below=.55cm of k] (att) {Pesos de atenção + combinação};
+  \draw[->] (q) -- (att); \draw[->] (k) -- (att); \draw[->] (v) -- (att);
+  \node[draw,rounded corners,fill=blue!10,minimum width=3.1cm,below=.35cm of att] (y) {Vetores contextualizados};
+  \draw[->] (att) -- (y);
+\end{tikzpicture}
+\vspace{1.15cm}
+
+{\scriptsize \textbf{Resumo:} \(Q=XW_Q,\ K=XW_K,\ V=XW_V\). Os pesos definem como as posições interagem; o cálculo detalhado virá no slide de \textit{Scaled Dot-Product Attention}.}\par
+\end{column}
+\end{columns}
+\vspace{0.15cm}
+
+{\tiny Fonte: Vaswani et al. (2017), seção 3.2.}
+\end{frame}
+
+%--------------------------------------------------------
+\section{Componentes Arquiteturais}
+%--------------------------------------------------------
+\begin{frame}{Conexões Residuais}
+    \begin{columns}[T] % [T] alinha pelo topo; [c] centraliza
+        % --- Coluna 1: Texto ---
+        \begin{column}{0.58\textwidth}
+            \begin{greenblock}{\small \textbf{Skip Connection}}
+                \small Descreve qualquer conexão em uma rede neural que 'pula' uma ou mais camadas.
+            \end{greenblock}
+            \begin{greenblock}{\small \textbf{Conexão Residual}}
+                \small Tipo de skip connection que soma a entrada diretamente à saída de uma camada ou bloco.
+            \end{greenblock}
+            \begin{greenblock}{\small \textbf{Papel da Conexão Residual}}
+                \begin{itemize}
+                    \item \small Criação do Fluxo Residual (\textit{Residual Stream})
+                    \item \small Integração de Informações
+                    \item \small Treinamento de Redes Profundas
+                \end{itemize}
+            \end{greenblock}
+        \end{column}
+        % --- Coluna 2: Figura + Fonte ---
+        \begin{column}{0.38\textwidth}
+            % O \vspace{0pt} força o alinhamento do topo
+            \vspace{0pt}
+            \centering
+            % Cria uma caixa que se ajusta ao tamanho da imagem
+            \begin{minipage}{\linewidth}
+                \centering
+                % A Figura
+                \includegraphics[scale=0.32]{img/_fig_arq_05.png}\par
+                % A Fonte (começa embaixo da imagem)
+                \vspace{0.1cm}
+                % Alinhamento do texto
+                \raggedright 
+                {\scriptsize 
+                    \tiny{\textbf{Fonte:}} Vaswani et al. (2017), \textit{Attention is all you need}
+                }
+            \end{minipage}
+        \end{column}
+    \end{columns}
+\end{frame}
+%--------------------------------------------------------
+\begin{frame}{Layer Normalization}
+\small 
+    \begin{columns}[T] % [T] alinha pelo topo; [c] centraliza
+        % --- Coluna 1: Texto ---
+        \begin{column}{0.58\textwidth}
+            \begin{redblock}{\textbf{O que é?}}
+                Normaliza as ativações de cada token ao longo das dimensões do seu vetor, usando média e variância.
+            \end{redblock}
+            \begin{redblock}{\textbf{Por que usar?}}
+                Ajuda a estabilizar a escala das representações e facilita o treinamento de redes profundas.
+            \end{redblock}
+            \begin{redblock}{\textbf{No Transformer original}}
+                É aplicada após a soma residual (\textit{Add \& Norm}). Arquiteturas posteriores também utilizam \textit{Pre-LN}.
+            \end{redblock}    
+        \end{column}
+        % --- Coluna 2: Figura + Fonte ---
+        \begin{column}{0.38\textwidth}
+            % O \vspace{0pt} força o alinhamento do topo
+            \vspace{0pt}
+            \centering
+            % Cria uma caixa que se ajusta ao tamanho da imagem
+            \begin{minipage}{\linewidth}
+                \centering
+                % A Figura
+                \includegraphics[scale=0.32]{img/_fig_arq_06.png}\par
+                % A Fonte (começa embaixo da imagem)
+                \vspace{0.1cm}
+                % Alinhamento do texto
+                \raggedright 
+                {\scriptsize 
+                    \tiny{\textbf{Fonte:}} Vaswani et al. (2017), \textit{Attention is all you need}
+                }
+            \end{minipage}
+        \end{column}
+    \end{columns}
+\end{frame}
+%--------------------------------------------------------
+\begin{frame}{\textit{Layer Normalization}}
+\small
+\begin{columns}[T,onlytextwidth]
+  \begin{column}{0.58\textwidth}
+    \begin{redblock}{\textbf{O que faz}}
+        \begin{itemize}
+            \item \small Cálculo da media ($\mu$) e o desvio padrão ($\sigma$) 
+            \item \small Normalização (z-score)
+            \item \small Escala e deslocamento
+        \end{itemize}
+    \end{redblock}
+  \end{column}
+  \begin{column}{0.43\textwidth}
+    \centering
+    \begin{tikzpicture}[>=stealth,node distance=.55cm,
+      every node/.style={font=\scriptsize}]
+      \node[draw,rounded corners,fill=blue!10,
+          minimum width=3.2cm,minimum height=.7cm] (x)
+          {Entrada $x$};
+      \node[draw,rounded corners,fill=orange!15,
+          minimum width=3.2cm,minimum height=.7cm,below=of x] (f)
+          {Subcamada $F(x)$};
+      \node[draw,rounded corners,fill=green!15,
+          minimum width=3.2cm,minimum height=.7cm,below=of f] (sum)
+          {Soma $x+F(x)$};
+      \node[draw,rounded corners,fill=purple!12,
+          minimum width=3.2cm,minimum height=.7cm,below=of sum] (ln)
+          {LayerNorm};
+      \draw[->] (x) -- (f);
+      \draw[->] (f) -- (sum);
+      \draw[->] (sum) -- (ln);
+      \draw[->,dashed] (x.west) -- ++(-.45,0) |- (sum.west);
+    \end{tikzpicture}
+    \vspace{.18cm}
+    {\scriptsize $\mathrm{LayerNorm}(x)=
+      \gamma\dfrac{x-\mu}{\sqrt{\sigma^2+\varepsilon}}+\beta$}
+  \end{column}
+\end{columns}
+\vfill
+{\tiny \textbf{Fonte:} Ba et al. (2016), \textit{Layer Normalization};
+Vaswani et al. (2017), se\c{c}\~ao 3.1.}
+\end{frame}
+%--------------------------------------------------------
+\begin{frame}{\textit{Multi-head Attention}}
+    \begin{columns}[T] % [T] alinha pelo topo; [c] centraliza
+        % --- Coluna 1: Texto ---
+        \begin{column}{0.58\textwidth}
+            \begin{orangeblock}{\small \textbf{O que é?}}
+                \small Mecanismo que combina conhecimentos de diferentes comportamentos de atenção utilizando múltiplos subespaços de representação para \textit{Queries} (Q), \textit{Keys} (K) e \textit{Values} (V)
+            \end{orangeblock}
+            \begin{orangeblock}{\small \textbf{Etapas}}
+                %\small \textbf{Etapas}
+                \begin{itemize}
+                    \item \small Projeções Lineares 
+                    \begin{align*}
+                        Q_i &= X_Q\, W_i^{Q} \in \mathbb{R}^{n \times d_k} \\
+                        K_i &= X_{KV}\, W_i^{K} \in \mathbb{R}^{m \times d_k} \\
+                        V_i &= X_{KV}\, W_i^{V} \in \mathbb{R}^{m \times d_v}, \qquad i = 1, \dots, h
+                    \end{align*}
+                \end{itemize}
+                \vspace{-0.3cm}
+            \end{orangeblock}
+        \end{column}
+        % --- Coluna 2: Figura + Fonte ---
+        \begin{column}{0.38\textwidth}
+            % O \vspace{0pt} força o alinhamento do topo
+            \vspace{0pt}
+            \centering
+            % Cria uma caixa que se ajusta ao tamanho da imagem
+            \begin{minipage}{\linewidth}
+                \centering
+                % A Figura
+                \includegraphics[scale=0.32]{img/_fig_arq_07.png}\par
+                % A Fonte (começa embaixo da imagem)
+                \vspace{0.1cm}
+                % Alinhamento do texto
+                \raggedright 
+                {\scriptsize 
+                    \tiny{\textbf{Fonte:}} Vaswani et al. (2017), \textit{Attention is all you need}
+                }
+            \end{minipage}
+        \end{column}
+    \end{columns}
+\end{frame}
+%--------------------------------------------------------
+\begin{frame}{\textit{Multi-head Attention}}
+    \begin{columns}[T] % [T] alinha pelo topo; [c] centraliza
+        % --- Coluna 1: Texto ---
+        \begin{column}{0.61\textwidth}
+            \begin{orangeblock}{\small \textbf{Etapas (continuação)}}
+                \begin{itemize}
+                    \item \small Cálculo de Atenção
+                    \begin{equation*}
+                        \mathrm{head}_i = \mathrm{Attention}(Q_i,K_i,V_i)
+                        = \mathrm{softmax}\!\left(\frac{Q_i K_i^{\top}}{\sqrt{d_k}}\right)V_i
+                    \end{equation*}
+                    \item \small Projeção Final
+                    \begin{align*}
+                        H &= \mathrm{Concat}(\mathrm{head}_1,\dots,\mathrm{head}_h) \\
+                        \mathrm{MultiHead} &= H W^O
+                    \end{align*}
+                \end{itemize}
+            \end{orangeblock}
+        \end{column}
+        % --- Coluna 2: Figura + Fonte ---
+        \begin{column}{0.38\textwidth}
+            % O \vspace{0pt} força o alinhamento do topo
+            \vspace{0pt}
+            \centering
+            % Cria uma caixa que se ajusta ao tamanho da imagem
+            \begin{minipage}{\linewidth}
+                \centering
+                % A Figura
+                \includegraphics[scale=0.32]{img/_fig_arq_07.png}\par
+                % A Fonte (começa embaixo da imagem)
+                \vspace{0.1cm}
+                % Alinhamento do texto
+                \raggedright 
+                {\scriptsize 
+                    \tiny{\textbf{Fonte:}} Vaswani et al. (2017), \textit{Attention is all you need}
+                }
+            \end{minipage}
+        \end{column}
+    \end{columns}
+\end{frame}
+%--------------------------------------------------------
+\begin{frame}{\textit{Masked Multi-Head Attention}}
+    \begin{columns}[T] % [T] alinha pelo topo; [c] centraliza
+        % --- Coluna 1: Texto ---
+        \begin{column}{0.58\textwidth}
+            \begin{block}{\small \textbf{O que é?}}
+                \small No \textit{decoder} autorregressivo, a\textit{ self-attention }utiliza uma máscara causal: cada \textit{token} considera apenas sua posição e as anteriores.
+            \end{block}
+            \begin{block}{\small \textbf{Definições e Dimensões}}
+                \small
+                \vspace{-0.3cm}
+                \begin{align*}
+                    X &\in \mathbb{R}^{n \times d_{\text{model}}} \\
+                    W_i^{Q},\, W_i^{K} &\in \mathbb{R}^{d_{\text{model}} \times d_k} \\
+                    W_i^{V} &\in \mathbb{R}^{d_{\text{model}} \times d_v} \\
+                    W^{O} &\in \mathbb{R}^{h\, d_v \times d_{\text{model}}}
+                \end{align*}
+                \vspace{-0.5cm}
+            \end{block}
+        \end{column}
+        % --- Coluna 2: Figura + Fonte ---
+        \begin{column}{0.38\textwidth}
+            % O \vspace{0pt} força o alinhamento do topo
+            \vspace{0pt}
+            \centering
+            % Cria uma caixa que se ajusta ao tamanho da imagem
+            \begin{minipage}{\linewidth}
+                \centering
+                % A Figura
+                \includegraphics[scale=0.32]{img/_fig_arq_08.png}\par
+                % A Fonte (começa embaixo da imagem)
+                \vspace{0.1cm}
+                % Alinhamento do texto
+                \raggedright 
+                {\scriptsize 
+                    \tiny{\textbf{Fonte:}} Vaswani et al. (2017), \textit{Attention is all you need}
+                }
+            \end{minipage}
+        \end{column}
+    \end{columns}
+\end{frame}
+%--------------------------------------------------------
+\begin{frame}{\textit{Masked Multi-head Attention}}
+    \begin{columns}[T] % [T] alinha pelo topo; [c] centraliza
+        % --- Coluna 1: Texto ---
+        \begin{column}{0.58\textwidth}
+            \begin{block}{\small \textbf{Etapas}}
+                \begin{itemize}
+                    \item \small Projeções Lineares
+                    \begin{align*}
+                        Q_i &= X_Q\, W_i^{Q} \in \mathbb{R}^{n \times d_k} \\
+                        K_i &= X_{KV}\, W_i^{K} \in \mathbb{R}^{m \times d_k} \\
+                        V_i &= X_{KV}\, W_i^{V} \in \mathbb{R}^{m \times d_v}, \qquad i = 1, \dots, h \\
+                        \mathrm{Score}_i &= \frac{Q_i K_i^{\top}}{\sqrt{d_k}} \in \mathbb{R}^{n \times n}
+                    \end{align*}
+                \end{itemize}
+            \end{block}
+        \end{column}
+        % --- Coluna 2: Figura + Fonte ---
+        \begin{column}{0.38\textwidth}
+            % O \vspace{0pt} força o alinhamento do topo
+            \vspace{0pt}
+            \centering
+            % Cria uma caixa que se ajusta ao tamanho da imagem
+            \begin{minipage}{\linewidth}
+                \centering
+                % A Figura
+                \includegraphics[scale=0.32]{img/_fig_arq_08.png}\par
+                % A Fonte (começa embaixo da imagem)
+                \vspace{0.1cm}
+                % Alinhamento do texto
+                \raggedright 
+                {\scriptsize 
+                    \tiny{\textbf{Fonte:}} Vaswani et al. (2017), \textit{Attention is all you need}
+                }
+            \end{minipage}
+        \end{column}
+    \end{columns}
+\end{frame}
+%--------------------------------------------------------
+\begin{frame}{\textit{Masked Multi-head Attention}}
+    \begin{columns}[T] % [T] alinha pelo topo; [c] centraliza
+        % --- Coluna 1: Texto ---
+        \begin{column}{0.58\textwidth}
+            \begin{block}{\small \textbf{Etapas (continuação)}}
+                \begin{itemize}
+                    \item \small Masking
+                    % Usando flalign* para alinhar à esquerda e permitir quebra de linha
+                    \begin{flalign*}
+                        & \mathrm{MaskedScore}_i = \mathrm{Score}_i + M & \\
+                        & M_{jk} =
+                        \begin{cases}
+                            0, & k \le j\\
+                            -\infty, & k > j
+                        \end{cases} &
+                    \end{flalign*}
+                    \item \small Cálculo de Atenção
+                    \begin{flalign*}
+                        & \mathrm{head}_i = \mathrm{softmax}\!\left( \mathrm{MaskedScore}_i \right) V_i & \\
+                        & \mathrm{head}_i = \mathrm{softmax}\!\left( \frac{Q_i K_i^{\top}}{\sqrt{d_k}} + M \right) V_i &
+                    \end{flalign*}
+                \end{itemize}
+            \end{block}
+        \end{column}
+        % --- Coluna 2: Figura + Fonte ---
+        \begin{column}{0.38\textwidth}
+            % O \vspace{0pt} força o alinhamento do topo
+            \vspace{0pt}
+            \centering
+            % Cria uma caixa que se ajusta ao tamanho da imagem
+            \begin{minipage}{\linewidth}
+                \centering
+                % A Figura
+                \includegraphics[scale=0.32]{\detokenize{img/_fig_arq_08.png}}
+                % A Fonte (começa embaixo da imagem)
+                \vspace{0.1cm}
+                % Alinhamento do texto
+                \raggedright 
+                {\scriptsize 
+                    \tiny{\textbf{Fonte:}} Vaswani et al. (2017), \textit{Attention is all you need}
+                }
+            \end{minipage}
+        \end{column}
+    \end{columns}
+\end{frame}
+%--------------------------------------------------------
+\begin{frame}{\textit{Masked Multi-head Attention}}
+    \begin{columns}[T] % [T] alinha pelo topo; [c] centraliza
+        % --- Coluna 1: Texto ---
+        \begin{column}{0.58\textwidth}
+            \begin{block}{\small \textbf{Etapas (continuação)}}
+                \begin{itemize}
+                    \item \small Projeção Final
+                    \begin{equation*}
+                        \mathrm{MultiHead}(X_Q, X_{KV})
+                        = \mathrm{Concat}(\mathrm{head}_1, \dots, \mathrm{head}_h)
+                    \end{equation*}
+                \end{itemize}
+            \end{block}
+        \end{column}
+        % --- Coluna 2: Figura + Fonte ---
+        \begin{column}{0.38\textwidth}
+            % O \vspace{0pt} força o alinhamento do topo
+            \vspace{0pt}
+            \centering
+            % Cria uma caixa que se ajusta ao tamanho da imagem
+            \begin{minipage}{\linewidth}
+                \centering
+                % A Figura
+                \includegraphics[scale=0.32]{\detokenize{img/_fig_arq_08.png}}
+                % A Fonte (começa embaixo da imagem)
+                \vspace{0.1cm}
+                % Alinhamento do texto
+                \raggedright 
+                {\scriptsize 
+                    \tiny{\textbf{Fonte:}} Vaswani et al. (2017), \textit{Attention is all you need}
+                }
+            \end{minipage}
+        \end{column}
+    \end{columns}
+\end{frame}
+%--------------------------------------------------------
+\begin{frame}{\textit{Scaled Dot-product Attention}}
+    \begin{columns}[T] % [T] alinha pelo topo; [c] centraliza
+        % --- Coluna 1: Texto ---
+        \begin{column}{0.58\textwidth}
+            \begin{orangeblock}{\small \textbf{O que é?}}
+                \begin{itemize}
+                    \item \small Mecanismo fundamental de cálculo de atenção.
+                    \item \small Permite que o modelo determine a relevância entre diferentes tokens em uma sequência.
+                    \item \small Mapea consultas (Q, K, V).
+                \end{itemize}
+            \end{orangeblock}
+            \begin{orangeblock}{\small \textbf{Como se define?}}
+                \begin{equation*}
+                    \text{\textit{Attention}}(Q, K, V) = \text{\textit{Softmax}} \left( \frac{Q K^T}{\sqrt{d_k}} \right) V
+                \end{equation*}
+            \end{orangeblock}
+        \end{column}
+        % --- Coluna 2: Figura + Fonte ---
+        \begin{column}{0.38\textwidth}
+            % O \vspace{0pt} força o alinhamento do topo
+            \vspace{0pt}
+            \centering
+            % Cria uma caixa que se ajusta ao tamanho da imagem
+            \begin{minipage}{\linewidth}
+                \centering
+                % A Figura
+                \includegraphics[scale=0.32]{img/_fig_arq_09.png}\par
+                % A Fonte (começa embaixo da imagem)
+                \vspace{0.1cm}
+                % Alinhamento do texto
+                \raggedright 
+                {\scriptsize 
+                    \tiny{\textbf{Fonte:}} Vaswani et al. (2017), \textit{Attention is all you need}
+                }
+            \end{minipage}
+        \end{column}
+    \end{columns}
+\end{frame}
+%--------------------------------------------------------
+\begin{frame}{\textit{Positional Encoding}}
+    \begin{columns}[T] % [T] alinha pelo topo; [c] centraliza
+        % --- Coluna 1: Texto ---
+        \begin{column}{0.58\textwidth}
+            \begin{purpleblock}{\small \textbf{O que é?}}
+                \small É uma função que agrega aos \textit{embeddings} de entrada informação sobre a posição relativa ou absoluta de uma palavra em uma sequência
+            \end{purpleblock}
+            \begin{purpleblock}{\small \textbf{Como se define?}}
+                \vspace{-0.3cm}
+                \begin{align*}
+                    PE_{(\text{pos}, 2i)} &= \sin \left( \frac{\text{pos}}{10000^{\frac{2i}{d_{\text{model}}}}} \right) \\[0.5ex]
+                    PE_{(\text{pos}, 2i+1)} &= \cos \left( \frac{\text{pos}}{10000^{\frac{2i}{d_{\text{model}}}}} \right)
+                    \end{align*}
+                \vspace{-0.3cm}
+            \end{purpleblock}
+        \end{column}
+        % --- Coluna 2: Figura + Fonte ---
+        \begin{column}{0.38\textwidth}
+            % O \vspace{0pt} força o alinhamento do topo
+            \vspace{0pt}
+            \centering
+            % Cria uma caixa que se ajusta ao tamanho da imagem
+            \begin{minipage}{\linewidth}
+                \centering
+                % A Figura
+                \includegraphics[scale=0.23]{img/_fig_arq_10.png}\par
+                % A Fonte (começa embaixo da imagem)
+                \vspace{0.1cm}
+                % Alinhamento do texto
+                \raggedright 
+                {\scriptsize 
+                    \tiny{\textbf{Fonte:}} Vaswani et al. (2017), \textit{Attention is all you need}
+                }
+            \end{minipage}
+        \end{column}
+    \end{columns}
+\end{frame}
+%--------------------------------------------------------
+%--------------------------------------------------------
+\section{Encoder}
+%--------------------------------------------------------
+%--------------------------------------------------------
+\begin{frame}{\textit{Encoder}: \textit{Self-Attention} Bidirecional}
+\small
+
+\begin{block}{\textbf{Função do Encoder}}
+    Transformar os \textit{tokens} de entrada em representações contextualizadas, utilizando informações de toda a sequência disponível.
+\end{block}
+
+\begin{columns}[T,onlytextwidth]
+
+    \begin{column}{0.48\textwidth}
+        \begin{greenblock}{\textbf{\textit{Self-Attention}}}
+            Cada \textit{token} pode considerar os \textit{tokens} anteriores
+            e posteriores da entrada.
+        \end{greenblock}
+    \end{column}
+    
+    \begin{column}{0.48\textwidth}
+        \begin{greenblock}{\textbf{Sem máscara causal}}
+            \small O \textit{Encoder} original não bloqueia posições futuras. Máscaras de \textit{padding} podem ignorar \textit{tokens} artificiais.
+        \end{greenblock}
+    \end{column}
+
+\end{columns}
+
+\begin{block}{\textbf{Exemplo}}
+    Em ``O operador identificou um vazamento de gás'', a representação de ``vazamento'' pode utilizar informações de ``identificou'' e ``gás''.
+\end{block}
+
+\vfill
+{\tiny Fonte: Vaswani et al. (2017). \textit{Attention Is All You Need}.}
+
+\end{frame}
+
+%--------------------------------------------------------
+\section{Decoder}
+%--------------------------------------------------------
+\begin{frame}{\textit{Decoder}: \textit{Masked Self-Attention}}
+\small
+\begin{columns}[T,onlytextwidth]
+\begin{column}{0.49\textwidth}
+\begin{block}{\textbf{Por que usar máscara causal?}}
+Na previsão do próximo \textit{token}, o decoder pode consultar os \textit{tokens} \textbf{anteriores e o atual}, mas NÃO os \textit{tokens} futuros.
+\end{block}
+\begin{block}{\textbf{Exemplo}}
+Ao prever a terceira palavra, a rede não pode utilizar a quarta palavra como resposta antecipada.
+\end{block}
+\end{column}
+\begin{column}{0.46\textwidth}
+\centering
+{\bfseries Máscara causal (4 \textit{tokens})}\\[0.15cm]
+\begin{tikzpicture}[x=.68cm,y=.68cm]
+  \foreach \i in {0,1,2,3}{
+    \foreach \j in {0,1,2,3}{
+      \ifnum\j>\i
+        \fill[gray!22] (\j,-\i) rectangle ++(.9,-.9);
+      \else
+        \fill[green!35] (\j,-\i) rectangle ++(.9,-.9);
+      \fi
+      \draw[white,line width=.8pt] (\j,-\i) rectangle ++(.9,-.9);
+    }
+  }
+\end{tikzpicture}\\[0.10cm]
+{\scriptsize \textcolor{green!50!black}{\rule{.24cm}{.24cm}} Permitido \quad \textcolor{gray}{\rule{.24cm}{.24cm}} Bloqueado}
+\vspace{0.35cm}
+
+{\scriptsize \textbf{No treinamento:} a máscara permite calcular previsões de várias posições em paralelo sem revelar os \textit{tokens} futuros.}
+\end{column}
+\end{columns}
+\vfill
+{\tiny Fonte: Vaswani et al. (2017). \textit{Attention Is All You Need}.}
+\end{frame}
+%-------------------------------------------------------
+\begin{frame}{\textit{Decoder}: \textit{Cross-Attention}}
+\small
+\begin{block}{\textbf{Função no \textit{Transformer} \textit{encoder--decoder}}}
+A \textit{cross-attention} conecta a sequência que está sendo gerada ao conteúdo da sequência de entrada.
+\end{block}
+\centering
+\begin{tikzpicture}[node distance=1.05cm,>=stealth]
+  \node[draw,rounded corners,fill=blue!12,minimum width=4.35cm,minimum height=1.15cm,align=center] (enc) at (-2.55,0) {\textbf{Encoder}\\\scriptsize Representações da frase de entrada};
+  \node[draw,rounded corners,fill=orange!15,minimum width=4.35cm,minimum height=1.15cm,align=center] (dec) at (3,0) {\textbf{Decoder}\\\scriptsize Representações dos \textit{tokens} já gerados};
+  \node[draw,rounded corners,fill=green!13,minimum width=4.55cm,minimum height=1cm,align=center] (att) at (.2,-2.0) {\textbf{Cross-Attention}\\\scriptsize \textit{Query} do decoder; \textit{Key} e \textit{Value} do encoder};
+  \draw[->,thick] (enc.south) -- node[left,font=\scriptsize]{K, V} (att.north west);
+  \draw[->,thick] (dec.south) -- node[right,font=\scriptsize]{Q} (att.north east);
+\end{tikzpicture}
+\scriptsize
+\begin{block}{\textbf{Exemplo}}
+Para traduzir \textit{The valve failed}, o \textit{decoder} usa a tradução parcial e consulta a representação da frase em inglês para escolher a próxima palavra em português.
+\end{block}
+\vfill
+{\tiny Fonte: Vaswani et al. (2017). \textit{Attention Is All You Need}.}
+\end{frame}
+%----------------------------------------------------
+\begin{frame}{\textit{Decoder}: treinamento com a saída deslocada}
+\small
+\begin{block}{\textbf{Objetivo}}
+Treinar o \textit{decoder} para prever o \textbf{próximo token} a partir dos \textit{tokens} corretos anteriores e da saída do \textit{encoder} (\textit{teacher forcing}).
+\end{block}
+\vspace{0.15cm}
+\centering
+\begin{tabular}{lll}
+\toprule
+\textbf{Passo} & \textbf{Entrada do decoder} & \textbf{Token correto} \\
+\midrule
+1 & \texttt{[BOS]} & A \\
+2 & \texttt{[BOS] A} & válvula \\
+3 & \texttt{[BOS] A válvula} & falhou \\
+4 & \texttt{[BOS] A válvula falhou} & \texttt{[EOS]} \\
+\bottomrule
+\end{tabular}
+\vspace{0.3cm}
+\begin{columns}[T,onlytextwidth]
+\begin{column}{0.48\textwidth}
+\begin{block}{\textbf{Durante o treinamento}}
+A frase-alvo completa é conhecida, mas entra deslocada à direita.
+\end{block}
+\end{column}
+\begin{column}{0.48\textwidth}
+\begin{block}{\textbf{Atualização dos pesos}}
+A \textit{cross-entropy} penaliza probabilidades baixas para os \textit{tokens} corretos.
+\end{block}
+\end{column}
+\end{columns}
+\vfill
+{\tiny Fonte: Vaswani et al. (2017). \textit{Attention Is All You Need}.}
+\end{frame}
+%-------------------------------------------------------
+\begin{frame}{\textit{Decoder}: geração de palavras (inferência)}
+\small
+\begin{block}{\textbf{Como a geração funciona?}}
+Na inferência, a sequência correta não é fornecida. O \textit{decoder} \textbf{prevê} um \textit{token} e o utiliza como parte da entrada para \textbf{prever} o próximo.
+\end{block}
+\vspace{0.25cm}
+\centering
+\begin{tikzpicture}[x=1cm,y=1cm,>=stealth,every node/.style={font=\scriptsize}]
+\node[draw,rounded corners,fill=blue!10,minimum height=.8cm,minimum width=1.6cm] (a) at (-3.7,0) {\texttt{[BOS]}};
+\node[draw,rounded corners,fill=orange!18,minimum height=.8cm,minimum width=1.35cm] (b) at (-1.55,0) {A};
+\node[draw,rounded corners,fill=orange!18,minimum height=.8cm,minimum width=1.35cm] (c) at (.55,0) {válvula};
+\node[draw,rounded corners,fill=orange!18,minimum height=.8cm,minimum width=1.35cm] (d) at (2.65,0) {falhou};
+\draw[->,thick] (a) -- (b);\draw[->,thick] (b) -- (c);\draw[->,thick] (c) -- (d);
+\node[below=.13cm of a] {Início};
+\node[below=.13cm of b] {Passo 1};
+\node[below=.13cm of c] {Passo 2};
+\node[below=.13cm of d] {Passo 3};
+\end{tikzpicture}
+\scriptsize 
+\begin{columns}[T,onlytextwidth]
+\begin{column}{0.48\textwidth}
+\begin{block}{\textbf{Escolha do \textit{token}}}
+A camada linear e a \textit{softmax} produzem probabilidades. Pode-se escolher por \textit{greedy}, \textit{top-k} (por exemplo, top-5 ou top-20) ou \textit{top-p}.
+\end{block}
+\end{column}
+\begin{column}{0.48\textwidth}
+\begin{block}{\textbf{Quando termina?}}
+A geração continua até o \textit{token} de fim (\texttt{[EOS]}) ou outro critério de parada.
+\end{block}
+\end{column}
+\end{columns}
+\vfill
+{\textbf{Importante:} ao gerar texto autorregressivamente, os passos continuam sequenciais, mesmo com atenção paralelizável no treinamento.}
+
+{\tiny Fonte: Jurafsky e Martin, \textit{Speech and Language Processing}, cap. 7.}
+\end{frame}
+% --------------------------------------------------------
+\section{Resultados atingidos}
+% --------------------------------------------------------
+\begin{frame}{Resultados do artigo original (2017)}
+\footnotesize
+
+\textit{Vaswani et al.} avaliaram o \textit{Transformer} nas tarefas WMT 2014 de tradução \textbf{inglês--alemão} e \textbf{inglês--francês}. Primeira arquitetura de tradução baseada exclusivamente em mecanismos de atenção (\textit{self-attention}), sem RNNs ou CNNs.
+
+\begin{columns}[T,onlytextwidth]
+
+\begin{column}{0.45\textwidth}
+
+\begin{block}{\textbf{Treinamento}}
+\scriptsize \textit{Byte-Pair Encoding} (BPE). \\
+\textbf{Dados}: WMT 2014 (EN-DE) 4,5 milhões e (EN-FR) 36 milhões\\
+\textbf{Hardware}: 8 GPUs NVIDIA P100\\
+\textbf{Treinamento}: 12 horas (Base) e 3,5 dias (Big)\\
+\textbf{Melhor resultado}: 28,4 BLEU (EN-DE) e 41,8 BLEU (EN-FR)
+\end{block}
+
+\end{column}
+\begin{column}{0.53\textwidth}
+\begin{block}{\textbf{Principais resultados}}
+\begin{itemize}
+\item Superou o melhor modelo anterior em mais de 2 pontos BLEU na tarefa inglês-alemão.
+\item Melhor qualidade de tradução com \textbf{maior paralelização} e menor tempo de treinamento.
+\item 41,8 BLEU em inglês-francês com custo de treinamento inferior aos modelos concorrentes.
+\end{itemize}
+\end{block}
+
+\end{column}
+\end{columns}
+
+{\scriptsize \textbf{Conclusão:} a atenção sozinha é suficiente para modelar sequências complexas. Essa descoberta deu origem aos modelos modernos de IA generativa, como BERT, GPT, Gemini, Claude, Copilot.}
+\vfill
+
+{\tiny Fonte: Vaswani et al. (2017), "Attention Is All You Need", NeurIPS 2017.}
+\end{frame}
+%--------------------------------------------------------
+\begin{frame}{Resultados do artigo original (2017)}
+\footnotesize
+\scriptsize
+LSTMs melhoraram as RNNs, mas não eliminaram o processamento
+sequencial. O Transformer substituiu a recorrência por mecanismos
+de atenção, permitindo maior paralelização e escalabilidade.
+
+\begin{table}[h]
+\centering
+\scriptsize
+\begin{tabular}{@{}p{3.6cm}p{2.6cm}p{5.2cm}@{}}
+    \toprule
+    \textbf{Característica} & \textbf{RNN/LSTM} & \textbf{Transformer} \\
+    \midrule
+    Processamento & Sequencial & Paralelo \\
+    
+    Dependências longas & Difíceis de capturar & Capturadas por atenção (\textit{self-attention}) \\
+    
+    Velocidade de treinamento & Menor & Maior \\
+    
+    Escalabilidade & Limitada & Elevada \\
+    
+    Uso em LLMs atuais & Pouco utilizado & Arquitetura dominante \\
+    \bottomrule
+\end{tabular}
+\end{table}
+
+\vspace{0.3cm}
+\begin{columns}[T,onlytextwidth]
+\begin{column}{0.48\textwidth}
+\textbf{Por que o Transformer revolucionou a IA?}\\
+\scriptsize
+Primeira arquitetura capaz de combinar:
+\begin{itemize}
+\item Captura eficiente de dependências longas;
+\item Treinamento altamente paralelizável em GPUs;
+\item Escalabilidade para bilhões de parâmetros;
+\item Adaptação posterior para texto, imagens, áudio e séries temporais.
+\end{itemize}
+
+\end{column}
+
+\begin{column}{0.48\textwidth}
+\begin{tabular}{@{}p{3.4cm}p{3.2cm}@{}}
+    \toprule
+    \textbf{Aplicações modernas} & \textbf{Modelos Transformers} \\
+    \midrule
+    Chatbots/IA generativa & \textit{GPT} \\
+    
+    NLP (busca, classificação) & \textit{BERT} \\
+    
+    Visão Computacional & \textit{ViT} (\textit{Vision Transformer}) \\
+    
+    Séries Temporais & \textit{PatchTST} \\
+    
+    Multimodal & \textit{Gemini} \\
+    \bottomrule
+\end{tabular}
+\end{column}
+\end{columns}
+\vfill
+\vspace{0.3cm}
+{\tiny Fontes: Vaswani, A. et al. (2017). Attention Is All You Need. NeurIPS.}
+\end{frame}
+
+%--------------------------------------------------------
+\section{Limitações do Transformer}
+\begin{frame}{Limitações do Transformer: custo computacional}
+\small
+\begin{columns}[T,onlytextwidth]
+\begin{column}{0.48\textwidth}
+\begin{block}{\textbf{Atenção completa}}
+Para $N$ \textit{tokens}, o modelo calcula relações entre pares de posições: a matriz de atenção possui $N\times N$ elementos.
+\end{block}
+\centering
+{\Large $\mathcal{O}(N^2)$}\\[0.15cm]
+{\scriptsize Crescimento quadrático no número de posições 
+(para matriz de atenção).}
+\end{column}
+\begin{column}{0.48\textwidth}
+\begin{block}{\textbf{Consequências}}
+\scriptsize
+\begin{itemize}
+\item Maior consumo de memória e processamento em sequências extensas.
+\item Restrições de comprimento de contexto.
+\item Geração autorregressiva permanece sequencial entre novos tokens.
+\end{itemize}
+\end{block}
+\end{column}
+\end{columns}
+\vspace{0.2cm}
+\scriptsize
+\begin{block}{\textbf{Caminhos de pesquisa}}
+Atenção local ou esparsa, uso de \textit{patches} e implementações eficientes, como \textit{FlashAttention}, buscam reduzir custos. \textit{FlashAttention} otimiza a execução da atenção exata; não é uma nova arquitetura de linguagem.
+\end{block}
+\vfill
+{\tiny Fontes: Bishop e Bishop (2024), cap. 12; Dao et al. (2022), FlashAttention.}
+\end{frame}
+
+%--------------------------------------------------------
+\section{Variantes e extensões do Transformer}
+%--------------------------------------------------------
+\begin{frame}{Variantes do Transformers}
+\small
+
+\begin{columns}[T,onlytextwidth]
+    \begin{column}{0.32\textwidth}
+        \begin{block}{\centering \textbf{\textit{Encoder-only}}}
+              \centering\textbf{BERT}\\[.15cm]
+             \scriptsize Atenção bidirecional sobre a entrada.\\[.2cm]
+                \textbf{Foco:} representação, classificação, extração de informação.
+         \end{block}
+    \end{column}
+        
+     \begin{column}{0.32\textwidth}
+        \begin{block}{\centering \textbf{\textit{Decoder-only}}}
+            \centering\textbf{GPT}\\[.15cm]
+            \scriptsize Atenção causal sobre \textit{tokens} já disponíveis.\\[.2cm]
+            \textbf{Foco:} previsão do próximo \textit{token} e geração de texto.
+        \end{block}
+    \end{column}
+    
+     \begin{column}{0.32\textwidth}
+        \begin{block}{\centering \textbf{\textit{Encoder--decoder}}}
+            \centering\textbf{T5}\\[.15cm]
+            \scriptsize \textit{Encoder} representa a entrada; \textit{decoder} gera a saída.\\[.2cm]
+            \textbf{Foco:} tradução, resumo e tarefas texto-para-texto.
+        \end{block}
+    \end{column}
+\end{columns}
+
+\vspace{0.2cm}
+
+\begin{block}{\textbf{Não confundir arquitetura e tarefa}}
+BERT, GPT e T5 utilizam variantes de \textit{Transformer}, mas com diferentes estruturas, objetivos de pré-treinamento e aplicações.
+\end{block}
+\vfill
+{\tiny Fontes: Jurafsky e Martin (2026), caps. 7 e 9; Hugging Face, documentação de arquiteturas.}
+\end{frame}
+% --------------------------------------------------------
+\begin{frame}{Extensões: além do processamento de texto}
+\small
+\begin{columns}[T,onlytextwidth]
+\begin{column}{0.32\textwidth}
+\begin{block}{\textbf{\textit{ViT} (imagens)}}
+Divide a imagem em \textit{patches}, transformados em vetores para atenção.\\[.15cm]
+\textbf{Exemplo:} classificação de imagens.
+\end{block}
+\end{column}
+\begin{column}{0.32\textwidth}
+\begin{block}{\textbf{\textit{PatchTST} (tempo)}}
+Divide séries temporais em segmentos e aprende relações entre eles.\\[.15cm]
+\textbf{Exemplo:} previsão de séries industriais.
+\end{block}
+\end{column}
+\begin{column}{0.32\textwidth}
+\begin{block}{\textbf{\textit{FlashAttention} (efic.)}}
+Eficiência - algoritmo que reduz acessos à memória na atenção exata.\\[.15cm]
+\textbf{Exemplo:} execução mais eficiente em GPU.
+\end{block}
+\end{column}
+\end{columns}
+\vspace{0.25cm}
+\begin{block}{\textbf{Ideia central}}
+A atenção pode operar sobre \textbf{vetores de diferentes origens}: texto, imagens, áudio e séries temporais. A preparação da entrada e o objetivo de treinamento mudam conforme a tarefa.
+\end{block}
+\vfill
+{\tiny Fontes: Dosovitskiy et al. (2021); Nie et al. (2023); Dao et al. (2022).}
+\end{frame}
+
+% --------------------------------------------------------
+\section{Evolução dos Transformers}
+% --------------------------------------------------------
+\begin{frame}{Evolução após o Transformer original}
+\footnotesize
+\centering
+\scriptsize
+
+\begin{tabular}{@{}p{1.0cm}p{1.85cm}p{8cm}@{}}
+    \toprule
+    \textbf{Ano} & \textbf{Marco} & \textbf{Contribuição principal} \\
+        \midrule
+        2017 & \textit{Transformer} & Atenção sem recorrência para tradução \textit{(encoder--decoder)}. \\
+        2018 & GPT e BERT & Modelos pré-treinados para geração e compreensão de linguagem. \\
+        2019/20 & T5 & Formulação de múltiplas tarefas como texto-para-texto. \\
+        2020/21 & ViT & Aplicação de Transformers a imagens divididas em \textit{patches}. \\
+        2022 & \textit{FlashAttention} & Atenção exata mais eficiente em acesso à memória. \\
+        2023 & \textit{PatchTST} & \textit{Transformer} com \textit{patches} para previsão de séries temporais. \\
+    \bottomrule
+\end{tabular}
+    
+\vspace{0.15cm}
+{\scriptsize \textbf{Síntese:} atenção é reutilizada em texto, imagens e séries temporais; novas técnicas melhoram sua eficiência.}
+
+\vfill
+{\tiny Fontes: Vaswani et al. (2017); Devlin et al. (2019); Raffel et al. (2020); Dosovitskiy et al. (2021); Dao et al. (2022); Nie et al. (2023).}
+\end{frame}
+
+% --------------------------------------------------------
+\section{Exemplo}
+% --------------------------------------------------------
+\begin{frame}{Exemplo: uma palavra depende do contexto}
+\small
+\textbf{Frase ilustrativa}: ``O operador detectou vazamento de gás.''
+
+
+\begin{columns}[T,onlytextwidth]
+\begin{column}{0.41\textwidth}
+\begin{block}{\textbf{Consulta}}
+O \textit{token} ``vazamento'' produz uma \textit{query}. Ela é comparada com as \textit{keys} dos demais \textit{tokens}.
+\end{block}
+\begin{block}{\textbf{Pesos de atenção}}
+\scriptsize
+\begin{tabular}{@{}lr@{}}
+\toprule
+\textit{Token} &    Peso ilustrativo \\
+\midrule
+operador & 0,10 \\
+detectou & 0,25 \\
+vazamento & 0,20 \\
+de gás & 0,45 \\
+\bottomrule
+\end{tabular}
+\end{block}
+\end{column}
+\begin{column}{0.53\textwidth}
+\begin{block}{\textbf{Saída contextualizada}}
+A saída para ``vazamento'' combina os vetores \textit{Value} conforme os pesos aprendidos. Assim, seu vetor passa a incorporar informações da frase.
+\end{block}
+\begin{orangeblock}{\textbf{Atenção não é uma explicação causal}}
+Os pesos representam uma combinação interna de informações; isoladamente, não provam por que o modelo decidiu algo.
+\end{orangeblock}
+\end{column}
+\end{columns}
+\vfill
+{\tiny \textit{Exemplo didático: pesos inventados, não calculados por um modelo treinado. }Fonte conceitual: Vaswani et al. (2017).}
+\end{frame}
+
+\begin{frame}{Exemplo: da atenção à classificação de texto}
+\footnotesize
+\begin{block}{\textbf{Tarefa hipotética}}
+Classificar um relato como ``perda de contenção'' ou ``outra ocorrência''.
+\end{block}
+\vspace{0.08cm}
+\centering
+\begin{tikzpicture}[>=stealth,node distance=.23cm,every node/.style={font=\scriptsize}]
+\node[draw,rounded corners,fill=blue!10,minimum width=8.7cm,minimum height=.54cm] (a) {\textbf{Texto sintético}: ``Foi identificado vazamento de gás na conexão''};
+\node[draw,rounded corners,fill=green!12,minimum width=6.4cm,minimum height=.49cm,below=of a] (b) {Tokenização + embeddings + informação posicional};
+\node[draw,rounded corners,fill=purple!12,minimum width=6.4cm,minimum height=.49cm,below=of b] (c) {\textbf{Transformer} \textbf{Encoder}: representações contextualizadas};
+\node[draw,rounded corners,fill=orange!17,minimum width=6.4cm,minimum height=.49cm,below=of c] (d) {Agregação + camada de classificação};
+\node[draw,rounded corners,fill=green!20,minimum width=6.4cm,minimum height=.49cm,below=of d] (e) {\textbf{Classe prevista}: perda de contenção};
+\foreach \u/\v in {a/b,b/c,c/d,d/e}{\draw[->,thick] (\u) -- (\v);}
+\end{tikzpicture}
+\par\smallskip
+{\scriptsize\centering\textbf{Importante:} utiliza-se um \textit{Encoder} com camada
+classificadora, não um \textit{Decoder} gerador. A classe depende de rótulos e validação.\par}
+\vfill
+{\tiny Exemplo sintético de aplicação de Transformers em classificação textual;
+nenhuma saída foi medida.}
+\end{frame} 
+% --------------------------------------------------------
+\section{Referências Bibliográficas}
+% --------------------------------------------------------
+\begin{frame}\frametitle{Referências Bibliográficas}
+\vspace{0.1cm}
+\bibliographystyle{plain}
+\scriptsize
+\begin{thebibliography}{99}
+
+\bibitem{vaswani2017}
+Vaswani, A. et al. (2017).
+\textit{Attention Is All You Need}. NeurIPS.
+Disponível em: https://arxiv.org/abs/1706.03762
+
+\bibitem{smola2026}
+Smola, A. et al. (2026).
+\textit{Dive into Deep Learning}. Cambridge University Press.
+Disponível em: https://d2l.ai/
+
+\bibitem{bishop2024}
+Bishop, C. M.; Bishop, H. (2024).
+\textit{Deep Learning: Foundations and Concepts}. Springer.
+Disponível em: https://www.bishopbook.com
+
+\bibitem{jurafsky}
+Jurafsky, D.; Martin, J. H.
+\textit{Speech and Language Processing}. 3rd ed. draft.
+Disponível em: https://web.stanford.edu/~jurafsky/slp3/
+
+\bibitem{bahdanau2015}
+Bahdanau, D.; Cho, K.; Bengio, Y. (2015).
+\textit{Neural Machine Translation by Jointly Learning to Align and Translate}.
+Disponível em: https://arxiv.org/abs/1409.0473
+
+\bibitem{ba2016}
+Ba, J. L.; Kiros, J. R.; Hinton, G. E. (2016).
+\textit{Layer Normalization}.
+Disponível em: https://arxiv.org/abs/1607.06450
+
+\bibitem{pas2013}
+Pascanu R., Mikolov T., Bengio Y. (2013).
+\textit{On the difficulty of training Recurrent Neural Networks}.
+Disponível em: https://arxiv.org/abs/1211.5063v2
+
+\bibitem{ben1994}
+Bengio Y., Simard P., Frasconi P. (1994).
+\textit{Learning Long-Term Dependencies with Gradient Descent is Difficult}.
+Disponível em: https://ieeexplore.ieee.org/document/279181
+
+\end{thebibliography}
+\end{frame}
+%----------------------------
+\begin{frame}{Referências Bibliográficas (continuação)}
+\scriptsize
+\begin{thebibliography}{99}
+\setcounter{enumiv}{8} % Define o contador para 5, então o próximo item será 6
+
+\bibitem{devlin2019}
+Devlin, J. et al. (2019).
+\textit{BERT: Pre-training of Deep Bidirectional Transformers for Language Understanding}.
+Disponível em: https://arxiv.org/abs/1810.04805
+
+\bibitem{raffel2020}
+Raffel, C. et al. (2020).
+\textit{Exploring the Limits of Transfer Learning with a Unified Text-to-Text Transformer}.
+Disponível em: https://jmlr.org/papers/v21/20-074.html
+
+\bibitem{dosovitskiy2021}
+Dosovitskiy, A. et al. (2021).
+\textit{An Image is Worth 16x16 Words: Transformers for Image Recognition at Scale}.
+Disponível em: https://arxiv.org/abs/2010.11929
+
+\bibitem{dao2022}
+Dao, T. et al. (2022).
+\textit{FlashAttention: Fast and Memory-Efficient Exact Attention with IO-Awareness}.
+Disponível em: https://arxiv.org/abs/2205.14135
+
+\bibitem{patchtst2023}
+Nie, Y. et al. (2023).
+\textit{A Time Series is Worth 64 Words: Long-term Forecasting with Transformers}.
+Disponível em: https://arxiv.org/abs/2211.14730
+
+\bibitem{gemini2024}
+Team Gemini, Google DeepMind (2024).
+\textit{Gemini: A Family of Highly Capable Multimodal Models}.
+
+\bibitem{stanford2026}
+Stanford University (2026).
+\textit{CS224N: Natural Language Processing with Deep Learning}.
+Disponível em: https://web.stanford.edu/class/cs224n/
+
+\end{thebibliography}
+\end{frame} 
+
+%--------------------------------------------------------
+
+\begin{frame}
+    \Huge{\centerline{\textbf{Chegamos ao Fim}}}
+    \Huge{\centerline{\textbf{Obrigado pela sua atenção}}}
+\end{frame}
+
+\end{document}

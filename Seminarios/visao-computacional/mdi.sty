@@ -1,0 +1,49 @@
+% -----------------------------------------------------------------------------
+% mdi.sty — Material Design Icons em pdflatex, desenhados com TikZ (svg.path)
+%
+% Uso:
+%   \mdi{white-balance-sunny}                % ícone do tamanho da fonte, na cor do texto
+%   \mdi[1.5]{alert-circle-outline}          % escala relativa ao tamanho da fonte
+%   {\color{dexpiRed}\mdi{alert-circle-outline}}
+%
+% Os ícones disponíveis são os de icons.txt; para adicionar um ícone, inclua
+% o nome (kebab-case, como no site pictogrammers.com/library/mdi) em
+% icons.txt e rode:  python3 tools/mdi_icons.py
+%
+% Ícones: Material Design Icons (Pictogrammers), licença Apache 2.0.
+% -----------------------------------------------------------------------------
+\NeedsTeXFormat{LaTeX2e}
+\ProvidesPackage{mdi}[2026/11/09 Material Design Icons via TikZ]
+
+\RequirePackage{tikz}
+\usetikzlibrary{svg.path}
+
+% \mdidefine{nome}{caminho SVG 24x24} — usado pelo arquivo gerado
+\newcommand{\mdidefine}[2]{\expandafter\def\csname mdi@path@#1\endcsname{#2}}
+
+% O parser do svg.path precisa do texto do caminho, não de uma macro.
+\newcommand{\mdi@fill}[1]{\fill svg {#1};}
+
+% \mdi[escala]{nome}
+% O caminho SVG tem eixo y para baixo; o TikZ, para cima: daí yscale negativo.
+% A caixa de 24x24 vira 1em x 1em (vezes a escala) e desce 0,13em, para o
+% desenho (que ocupa ~20/24 da caixa) assentar na linha de base do texto.
+\newcommand{\mdi}[2][1]{%
+  \ifcsname mdi@path@#2\endcsname
+    \pgfmathsetmacro\mdi@s{#1*1em/24}%
+    \pgfmathsetlengthmacro\mdi@drop{-0.13em*#1}%
+    \edef\mdi@p{\csname mdi@path@#2\endcsname}%
+    \raisebox{\mdi@drop}{%
+      \tikz[xscale=\mdi@s,yscale=-\mdi@s]{%
+        \path[use as bounding box] (0pt,0pt) rectangle (24pt,24pt);%
+        \expandafter\mdi@fill\expandafter{\mdi@p}%
+      }%
+    }%
+  \else
+    \PackageError{mdi}{Ícone '#2' não definido}{Adicione '#2' em icons.txt e rode python3 tools/mdi_icons.py}%
+  \fi
+}
+
+\InputIfFileExists{mdi-icons.tex}{}{\PackageWarning{mdi}{mdi-icons.tex não encontrado; rode python3 tools/mdi_icons.py}}
+
+\endinput

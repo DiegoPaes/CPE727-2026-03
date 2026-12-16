@@ -1,0 +1,17 @@
+modelo,categoria,f1
+regressao_logistica,poder,0.9584654885968887
+regressao_logistica,mercado,0.9488119917078616
+regressao_logistica,esporte,0.9898545823469733
+regressao_logistica,mundo,0.9669003115264797
+norberto_longo,poder,0.9568685376661743
+norberto_longo,mercado,0.945478504365014
+norberto_longo,esporte,0.993227226549272
+norberto_longo,mundo,0.9701636188642926
+norberto_128,poder,0.9542814594192107
+norberto_128,mercado,0.9447872685936992
+norberto_128,esporte,0.9906732236730541
+norberto_128,mundo,0.9640371229698376
+bertimbau_hier,poder,0.9529167900503406
+bertimbau_hier,mercado,0.9401737420095067
+bertimbau_hier,esporte,0.9925900976759852
+bertimbau_hier,mundo,0.966401242959798

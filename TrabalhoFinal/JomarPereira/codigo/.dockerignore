@@ -1,0 +1,16 @@
+.git
+.venv
+**/__pycache__
+.pytest_cache
+data
+cache
+checkpoints
+features
+results
+logs
+analysis
+ood_results
+*.tgz
+*.pdf
+slides
+report

@@ -1,0 +1,4 @@
+modelo,accuracy_validacao,f1_validacao,accuracy_teste,f1_teste,entrada
+TF-IDF + Regressao Logistica,0.965,0.9657,0.9655,0.966,Titulo + texto completo
+BERTimbau Base,0.9538,0.9543,0.9505,0.9508,128 tokens
+BiLSTM,0.9198,0.9208,0.9133,0.9142,100 palavras

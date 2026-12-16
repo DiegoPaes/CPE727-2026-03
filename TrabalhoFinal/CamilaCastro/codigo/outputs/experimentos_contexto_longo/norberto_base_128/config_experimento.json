@@ -1,0 +1,26 @@
+{
+  "id": "norberto-128",
+  "dataset": "emdemor/news-of-the-brazilian-newspaper",
+  "fingerprint": "b07a8abfd306fc791a1a96346433aa0cac7ee5e87369cc21656938c3fa4bcf7d",
+  "seed": 42,
+  "categorias": [
+    "poder",
+    "mercado",
+    "esporte",
+    "mundo"
+  ],
+  "modelo_base": "Itau-Unibanco/NorBERTo-base",
+  "arquitetura": "ModernBERT sequence classification",
+  "hierarquico": false,
+  "blocos_bertimbau": null,
+  "microbatch_blocos": null,
+  "max_length": 128,
+  "truncation": true,
+  "epochs": 1,
+  "batch_size": 2,
+  "learning_rate": 2e-05,
+  "mixed_precision": "bf16 autocast",
+  "train_size": 55864,
+  "validation_size": 11971,
+  "test_evaluated": false
+}

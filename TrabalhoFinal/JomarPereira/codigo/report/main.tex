@@ -1,0 +1,615 @@
+% -----------------------------------------------------------------------------
+% Relatório do Trabalho Final — CPE727 Aprendizado Profundo (PEE/COPPE/UFRJ), 2026/03
+% Todos os números vêm de ../analysis/*.csv e ../ood_results via gen_tables.py (gen/*.tex):
+% não editar números à mão. Rodar:  uv run python report/gen_tables.py && latexmk -pdf -outdir=build main.tex
+% -----------------------------------------------------------------------------
+\documentclass[a4paper,11pt]{article}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage[portuguese]{babel}
+\usepackage{lmodern}
+\usepackage[margin=2.3cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs,multirow,array}
+\usepackage{graphicx}
+\usepackage{xcolor}
+\usepackage[font=small,labelfont=bf]{caption}
+\usepackage[numbers,sort&compress]{natbib}
+\usepackage[hidelinks]{hyperref}
+\usepackage{microtype}
+
+% Números gerados: \nm{chave}; uma chave ainda inexistente imprime "(em andamento)".
+\newif\ifextras \newif\ifgeo \newif\ifdez \newif\ifcka
+\makeatletter
+\input{gen/numeros.tex}
+\newcommand{\nm}[1]{\ifcsname n@#1\endcsname\csname n@#1\endcsname\else\textit{(em andamento)}\fi}
+\makeatother
+\newcommand{\pp}{p.p.}
+\newcommand{\ic}[1]{\nm{#1-ci}}
+
+\title{Representações auto-supervisionadas fora do domínio do ImageNet:\\
+  pré-treinar no próprio domínio compensa a falta de escala?}
+\author{Jomar Júnior de Souza Pereira\\[2pt]
+  \small CPE727 -- Aprendizado Profundo, PEE/COPPE/UFRJ, 2026/3 \quad Professor: Natanael Moura Junior}
+\date{15 de dezembro de 2026}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+\noindent
+Comparamos sete modelos na classificação com poucos rótulos em dois domínios distantes do ImageNet: imagens de
+satélite (EuroSAT) e dermatoscopia com forte desbalanceamento (DermaMNIST-C, divisão corrigida por lesão). Os
+modelos vão de uma ResNet-18 treinada do zero e uma ResNet-50 supervisionada no ImageNet, com e sem regularização
+(mixup, CutMix e RandAugment), até três ViT-B
+auto-supervisionados (MAE e DINO no ImageNet-1k, DINOv2 no LVD-142M) e um MAE cujo pré-treino foi continuado,
+sem rótulos, nas imagens de treino de cada domínio, por \nm{mae-eurosat-min} e \nm{mae-dermamnist_c-min} minutos de
+uma GPU. Com $k = 5$ a $500$ rótulos por classe, cinco sementes pareadas, linear probe e fine-tuning, e
+comparações declaradas antes dos experimentos, encontramos que: (i) nas features congeladas, o MAE continuado é o
+melhor modelo do EuroSAT em todos os regimes, com ganho de \nm{C1-eurosat-lp-5-full} sobre o seu ponto de partida em
+$k=5$, à frente do DINOv2; (ii) o fine-tuning comprime quase todas as diferenças entre os pré-treinos à medida
+que os rótulos aumentam; (iii) no EuroSAT, a ResNet-50 supervisionada se aproxima dos ViTs auto-supervisionados a partir de $k=100$,
+chegando a superar o MAE do ImageNet, mas sem alcançar o melhor deles, enquanto no DermaMNIST-C as curvas não se
+cruzam nem com o treino inteiro; e (iv) $110\times$ mais dados de pré-treino, com uma receita diferente (DINOv2
+contra DINO), não se traduziram em ganho mensurável nesses domínios, no nosso protocolo, mesmo com a extração de
+features recomendada para o DINOv2; nas features congeladas do EuroSAT, o efeito foi negativo em todos os regimes.
+\end{abstract}
+
+% =============================================================================
+\section{Introdução}
+% =============================================================================
+\emph{Transfer learning} é a receita padrão em visão computacional: um backbone pré-treinado no ImageNet recebe
+uma cabeça nova e é ajustado à tarefa-alvo~\citep{kornblith2019transfer}. Nos últimos anos o pré-treino migrou
+dos rótulos para a auto-supervisão. O MAE~\citep{he2022} e a família DINO~\citep{caron2021,oquab2024,simeoni2025}
+aprendem sem rótulos, em até centenas de milhões de imagens, e são apresentados como \emph{features universais}.
+
+Essa promessa importa sobretudo onde rotular é caro, como em imagens de satélite e médicas. Nesses domínios, porém,
+as imagens se afastam do ImageNet em textura, escala e faixa de intensidade, e não está claro se uma
+representação genérica em escala ainda supera um pré-treino modesto feito no próprio domínio. Há também um
+problema de avaliação: muitos benchmarks de transferência se sobrepõem aos dados de pré-treino. Este trabalho usa
+dois conjuntos fora desse domínio.
+
+\paragraph{Pergunta de pesquisa.} Com poucos rótulos fora do domínio do ImageNet, um foundation model
+auto-supervisionado genérico supera o pré-treino supervisionado? E continuar o pré-treino de um MAE nas imagens
+do próprio domínio, com orçamento de uma GPU, compensa a falta de escala? Dela decorrem três perguntas
+mensuráveis:
+\begin{enumerate}
+  \item Em que número de rótulos por classe as curvas de desempenho dos métodos se cruzam?
+  \item A vantagem muda entre um domínio quase balanceado (satélite) e um fortemente desbalanceado
+        (dermatoscopia)?
+  \item Quanto da diferença vem do objetivo de pré-treino, quanto dos dados de pré-treino e quanto do modo de
+        adaptação (linear probe $\times$ fine-tuning)?
+\end{enumerate}
+
+\paragraph{Hipóteses declaradas na proposta.} (H1) O DINOv2 vence com poucos rótulos no EuroSAT; (H2) o MAE
+continuado reduz essa distância (comparação C1 positiva); (H3) a vantagem dos modelos auto-supervisionados
+diminui no DermaMNIST-C e com muitos rótulos.
+
+% =============================================================================
+\section{Trabalhos relacionados}
+% =============================================================================
+\paragraph{Transferência supervisionada.} \citet{kornblith2019transfer} mostram alta correlação entre a acurácia
+no ImageNet e a transferência, com exceções em conjuntos pequenos e de granularidade fina.
+\citet{raghu2019} mostram que, em imagens médicas, o pré-treino no ImageNet ajuda pouco no desempenho final de
+modelos pequenos; parte do benefício é convergir mais rápido.
+
+\paragraph{Transferência de modelos auto-supervisionados.} \citet{ericsson2021} avaliam muitos modelos
+auto-supervisionados: os melhores superam o pré-treino supervisionado na maioria das tarefas, nenhum domina em
+todas, e a acurácia no ImageNet prevê cada vez menos a transferência com poucos exemplos.
+
+\paragraph{Pré-treino continuado no domínio.} \citet{azizi2021} continuam o pré-treino auto-supervisionado em
+imagens médicas depois do ImageNet e superam o supervisionado em dermatologia e raios X. \citet{reed2022}
+mostram que esse pré-treino hierárquico converge mais rápido e em geral é mais preciso do que pré-treinar só no
+domínio. Ambos usam objetivos contrastivos e muito mais computação do que este trabalho.
+
+\paragraph{Objetivos.} O MAE reconstrói patches mascarados: transfere bem com fine-tuning e pior com linear
+probe~\citep{he2022}. O DINO aprende por auto-destilação~\citep{caron2021}; o DINOv2 escala dados e receita e
+produz features congeladas fortes~\citep{oquab2024}.
+
+\paragraph{Domínios.} Em sensoriamento remoto há modelos pré-treinados em Sentinel-2, como o
+SatMAE~\citep{cong2022} e os do SSL4EO-S12~\citep{wang2022}; o benchmark PANGAEA~\citep{marsocci2024} conclui
+que eles não superam de forma consistente um modelo supervisionado e se destacam sobretudo com poucos rótulos.
+Em imagens médicas, o MedMNIST+~\citep{doerrich2024} compara CNNs e ViTs com treino completo e linear probe, e
+\citet{abhishek2024} encontraram imagens da mesma lesão em treino, validação e teste do
+DermaMNIST~\citep{yang2023}, publicando a versão corrigida DermaMNIST-C. Por fim, \citet{oliver2018} mostram que
+escolher hiperparâmetros com uma validação maior que o conjunto rotulado torna otimistas os resultados com poucos
+rótulos; seguimos a sua recomendação de validação limitada.
+
+% =============================================================================
+\section{Metodologia}
+% =============================================================================
+\subsection{Dados}
+\textbf{EuroSAT RGB}~\citep{helber2019}: imagens Sentinel-2 de 64$\times$64 px (10 m/pixel), 10 classes de uso do
+solo quase balanceadas. Dividimos em 20.600 imagens de treino, 1.000 de validação (100 por classe) e 5.400 de
+teste. Métrica principal: F1-macro; a acurácia sai como referência. Licença: MIT (dados Copernicus Sentinel-2
+modificados).
+
+\textbf{DermaMNIST-C}~\citep{abhishek2024}: imagens dermatoscópicas do HAM10000~\citep{tschandl2018} a 224 px, na
+divisão corrigida por lesão (nenhuma lesão aparece em mais de uma partição; verificado por teste automático). Licença: CC BY 4.0;
+as imagens derivam do HAM10000, distribuído sob CC BY-NC 4.0, e foram usadas só para fins acadêmicos.
+Sete classes (akiec, bcc, bkl, df, mel, nv, vasc), com 8.215 imagens de treino, 225 de validação e 1.227 de
+teste. O treino tem 65\% de nevos (nv) e o teste 77\% (948 imagens); as classes df e vasc têm 8 e 17 imagens de
+teste. Métrica principal: acurácia balanceada (média das revocações por classe); reportamos também a AUC-macro
+(um contra todos).
+
+Todas as imagens entram nos modelos a 224 px (o EuroSAT é ampliado por interpolação bicúbica) e normalizadas com a
+média e o desvio do ImageNet. O único dado sem rótulo usado pelo pré-treino continuado são as imagens de treino de
+cada conjunto.
+
+\subsection{Modelos}
+A Tabela~\ref{tab:modelos} lista os sete modelos. Os ViTs são todos ViT-B~\citep{dosovitskiy2021}; as features
+congeladas são a média dos tokens de patch após a normalização final (MAE) ou o token CLS (DINO, DINOv2). O MAE do
+ImageNet vem dos pesos oficiais (\texttt{facebook/vit-mae-base}) convertidos para o ViT do \texttt{timm}; o MAE
+continuado parte exatamente desses pesos e passa pelo mesmo conversor, de modo que a única diferença entre ele e o
+Controle A é o pré-treino extra.
+
+\begin{table}[t]
+\centering\small
+\caption{Modelos comparados. LP: linear probe; FT: fine-tuning.}
+\label{tab:modelos}
+\resizebox{\linewidth}{!}{%
+\begin{tabular}{lllll}\toprule
+modelo & arquitetura & pré-treino (dados) & objetivo & adaptação\\\midrule
+ResNet-18 do zero & ResNet-18 (11 M) & --- & --- & FT\\
+ResNet-50 sup.\ & ResNet-50 (25 M) & ImageNet-1k, com rótulos & classificação & LP, FT\\
+ResNet-50 sup.\ + Regul.\ & ResNet-50 (25 M) & ImageNet-1k, com rótulos & + mixup, CutMix, RandAugment & FT\\
+MAE IN-1k (Controle A) & ViT-B/16 (86 M) & ImageNet-1k & reconstrução mascarada & LP, FT\\
+MAE continuado & ViT-B/16 (86 M) & ImageNet-1k $\to$ treino do domínio & reconstrução mascarada & LP, FT\\
+DINO IN-1k (Controle B) & ViT-B/16 (86 M) & ImageNet-1k & auto-destilação & LP, FT\\
+DINOv2 & ViT-B/14 (86 M) & LVD-142M & auto-destilação + iBOT & LP, FT\\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+\paragraph{Pré-treino continuado do MAE.} Partindo dos pesos do MAE IN-1k (encoder e decoder), continuamos o
+pré-treino com a mesma razão de máscara (75\%), AdamW ($\beta = (0{,}9;\,0{,}95)$, weight decay 0,05), lote 128,
+taxa de aprendizado $1{,}5\cdot10^{-4}\cdot\text{lote}/256$ com aquecimento de 100 passos e decaimento cosseno, recorte
+aleatório (escala 0,2--1) e espelhamento, em bf16. O orçamento foi de 2 h por conjunto; o número total de passos é
+fixado no passo 50 a partir do tempo por passo, o que levou a rodadas de \nm{mae-eurosat-min} min
+(EuroSAT: \nm{mae-eurosat-steps} passos, \nm{mae-eurosat-imgs} M imagens vistas) e \nm{mae-dermamnist_c-min} min
+(DermaMNIST-C: \nm{mae-dermamnist_c-steps} passos, \nm{mae-dermamnist_c-imgs} M imagens). A perda de reconstrução
+média dos primeiros 2.000 passos para os últimos 2.000 caiu \nm{mae-eurosat-drop}\% no EuroSAT
+(\nm{mae-eurosat-loss0} $\to$ \nm{mae-eurosat-loss1}) e \nm{mae-dermamnist_c-drop}\% no DermaMNIST-C
+(\nm{mae-dermamnist_c-loss0} $\to$ \nm{mae-dermamnist_c-loss1}); a Figura~\ref{fig:mae} mostra as curvas.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.48\linewidth]{../analysis/mae_loss.pdf}
+\caption{Perda de reconstrução do pré-treino continuado do MAE (média móvel de 20 registros), nas imagens de treino
+de cada conjunto, sem rótulos.}
+\label{fig:mae}
+\end{figure}
+
+\subsection{Adaptação}
+\textbf{Linear probe (LP).} As features congeladas de cada modelo são extraídas uma vez (sem aumento de dados),
+padronizadas e classificadas por regressão logística ($C$ escolhido na busca, até 2.000 iterações).
+\textbf{kNN.} Sobre as mesmas features: 20 vizinhos, distância cosseno, votos ponderados pela distância.
+\textbf{Fine-tuning (FT).} A rede inteira com uma cabeça linear nova, lote 64 e um orçamento de passos fixo por
+regime (200, 400, 1.000 e 2.000 passos para $k$ = 5, 20, 100 e 500), sem early stopping. ResNets usam SGD com
+momento de Nesterov; ViTs usam AdamW com clipping do gradiente em 1,0. A taxa do backbone é 0,1$\times$ a da cabeça
+(1,0$\times$ na ResNet-18 do zero), com aquecimento de 5\% dos passos e decaimento cosseno. Aumento de dados
+padrão: recorte aleatório (escala 0,5--1) e espelhamentos horizontal e vertical. A variante Regul.\ acrescenta
+RandAugment (2 operações, magnitude 9)~\citep{cubuk2020}, mixup ($\alpha=0{,}8$)~\citep{zhang2018mixup},
+CutMix ($\alpha=1$)~\citep{yun2019} e suavização de rótulo 0,1.
+
+\subsection{Regimes de rótulos e protocolo}
+Para cada regime $k\in\{5, 20, 100, 500\}$ e semente $s\in\{0,\dots,4\}$, sorteamos $\min(k, n_c)$ imagens
+rotuladas de cada classe $c$ no treino. No DermaMNIST-C, a classe mais rara tem 102 imagens de treino, então $k=100$
+já é levemente desbalanceado, e $k=500$ é substituído pelo \emph{treino inteiro}, com perda (FT) ou regressão
+logística (LP) ponderada pelo inverso da frequência da classe. A semente também define a inicialização da cabeça e
+a ordem dos lotes. O mesmo subconjunto rotulado é usado por todos os modelos na mesma semente, o que torna as
+comparações pareadas.
+
+\paragraph{Hiperparâmetros.} Uma única busca, declarada antes dos experimentos, no regime $k=100$ com a semente 0,
+avaliada no conjunto de validação pela métrica principal: taxa de aprendizado $\times$ weight decay para o FT
+(6 combinações por modelo) e $C$ para o LP (4 valores). As escolhas foram congeladas antes da fila principal e
+valem para todos os regimes (Tabela~\ref{tab:hp}). O MAE continuado não existia no momento da busca e herda os
+hiperparâmetros do MAE IN-1k. O conjunto de teste só é usado na fila principal.
+
+\paragraph{Comparações-chave.} Declaradas antes dos experimentos, sempre na métrica principal:
+\textbf{C1} MAE continuado $-$ MAE IN-1k (muda o dado de pré-treino; arquitetura, objetivo e ponto de partida
+iguais); \textbf{C2} MAE IN-1k $-$ DINO IN-1k (muda o objetivo; dados e arquitetura iguais; no LP e no kNN, C2 também
+compara formas diferentes de extrair as features, média dos patches no MAE e token CLS no DINO, e a análise com
+[CLS; média] da Seção~\ref{sec:extras} cobre essa diferença só em parte);
+\textbf{C3} DINOv2 $-$ DINO IN-1k (dados, escala e receita juntos); \textbf{C4} melhor ViT auto-supervisionado
+$-$ ResNet-50 supervisionada (supervisão confundida com arquitetura e tamanho). Para C4, o ``melhor ViT'' é o de
+maior média sobre os quatro regimes em cada conjunto e modo: \input{gen/c4_melhor.tex}.
+
+\paragraph{Estatística.} As tabelas trazem média $\pm$ desvio padrão entre as 5 sementes. Para C1--C4 reportamos a
+diferença pareada média, em pontos percentuais (\pp), com intervalo de confiança de 95\% pela distribuição $t$ de
+Student das 5 diferenças por semente. No DermaMNIST-C com o treino inteiro, o LP e o kNN são determinísticos (o
+subconjunto não muda com a semente); nessas células o intervalo vem de um bootstrap pareado (2.000 reamostragens)
+das imagens de teste e é marcado com $\dagger$; nas análises adicionais, essas células aparecem sem intervalo
+(marcadas com $\ddagger$). Não usamos p-valores; dizemos apenas se o intervalo cruza o zero.
+
+\paragraph{Desvios em relação à proposta.} (a) O fine-tuning do DINO e do DINOv2, previsto ``se houvesse tempo'',
+foi feito, com busca própria na mesma grade do MAE. (b) Depois de ver os resultados principais, acrescentamos
+análises \emph{post hoc}, separadas na Seção~\ref{sec:extras} e sem efeito nas conclusões principais: o LP do DINO
+e do DINOv2 com features [CLS; média dos patches], 5 sementes extras (5--9) no DermaMNIST-C com $k$ = 5 e 20, o
+modelo opcional SSL4EO-S12 (LP e kNN, só no EuroSAT) e a similaridade CKA entre modelos. (c) O hardware foi uma
+GPU NVIDIA L40 de 48 GB em vez da RTX 4090 prevista.
+
+% =============================================================================
+\section{Resultados}
+% =============================================================================
+\subsection{Curvas de rótulos}
+As Figuras~\ref{fig:lp} e~\ref{fig:ft} mostram o desempenho em função de $k$; as Tabelas~\ref{tab:eurosat}
+e~\ref{tab:derma} trazem todos os valores. Três padrões aparecem. Primeiro, nas features congeladas os modelos se
+separam muito: no EuroSAT com $k=5$ o F1-macro do LP vai de \nm{eurosat-lp-resnet50_sup-5}\% (ResNet-50
+supervisionada) a \nm{eurosat-lp-mae_cont-5}\% (MAE continuado). Segundo, o fine-tuning aproxima todos os modelos
+pré-treinados: com $k=500$ no EuroSAT eles ficam entre \nm{eurosat-ft-resnet50_sup+reg-500}\% e
+\nm{eurosat-ft-dino_in1k-500}\%. Terceiro, a ResNet-18 treinada do zero fica muito atrás em todos os regimes
+(\nm{eurosat-ft-resnet18_scratch-500}\% no EuroSAT com $k=500$; \nm{dermamnist_c-ft-resnet18_scratch-500}\% no
+DermaMNIST-C com o treino inteiro), o que confirma que o pré-treino importa nos dois domínios.
+
+\begin{figure}[p]
+\centering
+\includegraphics[width=0.92\linewidth]{../analysis/curvas_lp.pdf}
+\caption{Linear probe: métrica principal $\times$ rótulos por classe (média $\pm$ desvio de 5 sementes).}
+\label{fig:lp}
+\vspace{1em}
+\includegraphics[width=0.92\linewidth]{../analysis/curvas_ft.pdf}
+\caption{Fine-tuning: métrica principal $\times$ rótulos por classe (média $\pm$ desvio de 5 sementes).}
+\label{fig:ft}
+\end{figure}
+
+\begin{table}[p]
+\centering\small
+\caption{EuroSAT: F1-macro (\%) no teste, média $\pm$ desvio de 5 sementes. Em negrito, o melhor de cada coluna
+dentro de cada modo.}
+\label{tab:eurosat}
+\input{gen/tab_full_eurosat.tex}
+\end{table}
+
+\begin{table}[p]
+\centering\small
+\caption{DermaMNIST-C: acurácia balanceada (\%) no teste, média $\pm$ desvio de 5 sementes; ``todos'' é o treino
+inteiro (8.215 imagens), em que LP e kNN são determinísticos. Em negrito, o melhor de cada coluna dentro de cada
+modo.}
+\label{tab:derma}
+\input{gen/tab_full_dermamnist_c.tex}
+\end{table}
+
+\begin{table}[t]
+\centering\small
+\caption{Diferenças pareadas (\pp) na métrica principal, com IC de 95\% sobre 5 sementes. Em negrito, intervalos
+que não cruzam o zero. $\dagger$: célula determinística, IC por bootstrap das imagens de teste.}
+\label{tab:comp}
+\resizebox{\linewidth}{!}{\input{gen/tab_comparacoes.tex}}
+\end{table}
+
+\subsection{C1: continuar o pré-treino no domínio}
+A Tabela~\ref{tab:comp} e a Figura~\ref{fig:c1} resumem as comparações. No \textbf{EuroSAT}, o MAE continuado
+supera o seu ponto de partida em todos os regimes do LP, com ganho que encolhe à medida que os rótulos aumentam:
+\nm{C1-eurosat-lp-5-full} com $k=5$ e \nm{C1-eurosat-lp-500-full} com $k=500$; nenhum desses intervalos cruza o
+zero. No FT o ganho é grande com $k=5$ (\nm{C1-eurosat-ft-5-full}), cai para \nm{C1-eurosat-ft-100-full} com
+$k=100$ e, com $k=500$, é de \nm{C1-eurosat-ft-500-full}, intervalo que toca o zero. Mais que superar o Controle A,
+o MAE continuado é o \emph{melhor modelo do LP no EuroSAT em todos os regimes} (Tabela~\ref{tab:eurosat}), à frente
+do DINO (\nm{eurosat-lp-dino_in1k-5}\% com $k=5$) e do DINOv2 (\nm{eurosat-lp-dinov2-5}\%).
+
+No \textbf{DermaMNIST-C} o sinal é positivo na maioria das células, mas mais incerto. No LP, só $k=100$ tem
+intervalo que não cruza o zero (\nm{C1-dermamnist_c-lp-100-full}); com $k$ = 5 e 20 os intervalos são largos
+(\nm{C1-dermamnist_c-lp-5-full} e \nm{C1-dermamnist_c-lp-20-full}) e com o treino inteiro o bootstrap dá
+\nm{C1-dermamnist_c-lp-500-full}. No FT, a diferença só se separa do zero com o treino inteiro
+(\nm{C1-dermamnist_c-ft-500-full}); com $k\le100$ os intervalos cruzam o zero.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.92\linewidth]{../analysis/forest_C1.pdf}
+\caption{C1, MAE continuado $-$ MAE IN-1k: diferença pareada (\pp) e IC de 95\%.}
+\label{fig:c1}
+\end{figure}
+
+\subsection{C2: o objetivo com os dados fixos}
+Com o mesmo ImageNet-1k e a mesma arquitetura, a auto-destilação do DINO produz representações melhores que a
+reconstrução do MAE nestes domínios. No EuroSAT, todas as oito células de C2 têm intervalo abaixo de zero; a
+diferença é maior com poucos rótulos (LP \nm{C2-eurosat-lp-5-full}; FT \nm{C2-eurosat-ft-5-full}) e encolhe com
+$k=500$ (LP \nm{C2-eurosat-lp-500-full}; FT \nm{C2-eurosat-ft-500-full}), sem desaparecer. No DermaMNIST-C, o LP é
+negativo e separado do zero em $k$ = 5, 20 e 100 (por exemplo, \nm{C2-dermamnist_c-lp-20-full}); no FT, os
+intervalos de $k$ = 5 e 100 cruzam o zero, enquanto $k=20$ (\nm{C2-dermamnist_c-ft-20-full}) e o treino inteiro
+(\nm{C2-dermamnist_c-ft-500-full}) ficam abaixo dele. O resultado é compatível com o MAE transferir pior com
+features congeladas~\citep{he2022}, mas mostra que, no nosso orçamento de fine-tuning, a diferença também aparece
+no FT.
+
+\subsection{C3: escala dos dados de pré-treino}
+A Tabela~\ref{tab:comp} não mostra vantagem do DINOv2 sobre o DINO. No EuroSAT, o DINOv2 é \emph{pior} nas
+features congeladas em todos os regimes (\nm{C3-eurosat-lp-5-full} com $k=5$; \nm{C3-eurosat-lp-500-full} com
+$k=500$). No FT os dois empatam: os intervalos de $k$ = 5, 100 e 500 cruzam o zero
+(\nm{C3-eurosat-ft-5-full} com $k=5$), e o de $k=20$ fica ligeiramente abaixo (\nm{C3-eurosat-ft-20-full}). No
+DermaMNIST-C nenhuma das oito células tem intervalo que exclua o zero; a mais próxima é o FT com $k=100$
+(\nm{C3-dermamnist_c-ft-100-full}). Esta comparação mistura dados, escala e receita e, como discutido na
+Seção~\ref{sec:disc}, depende da forma de extrair as features do DINOv2.
+
+\subsection{C4 e o cruzamento das curvas}
+O melhor ViT auto-supervisionado supera a ResNet-50 supervisionada em todas as células de C4 menos uma
+(Tabela~\ref{tab:comp}; Figura~\ref{fig:c4}). No \textbf{EuroSAT}, a vantagem encolhe com os rótulos: no FT vai
+de \nm{C4-eurosat-ft-5-full} com $k=5$ a \nm{C4-eurosat-ft-500-full} com $k=500$. A regularização ajuda a ResNet-50
+no EuroSAT em $k\le100$ (FT com $k=5$: \nm{eurosat-ft-resnet50_sup+reg-5}\% contra
+\nm{eurosat-ft-resnet50_sup-5}\% sem ela) e, com $k=100$, a ResNet-50 + Regul.\ chega a
+\nm{eurosat-ft-resnet50_sup+reg-100}\%, contra \nm{eurosat-ft-dino_in1k-100}\% do DINO e
+\nm{eurosat-ft-mae_cont-100}\% do MAE continuado e \nm{eurosat-ft-mae_in1k-100}\% do MAE IN-1k. Em médias, as
+curvas \emph{se cruzam com alguns ViTs} (pergunta~1): com $k=100$ a ResNet-50 + Regul.\ supera o MAE IN-1k e empata
+com o MAE continuado, e com $k=500$ a ResNet-50 sem regularização (\nm{eurosat-ft-resnet50_sup-500}\%) supera o
+MAE IN-1k (\nm{eurosat-ft-mae_in1k-500}\%). Elas \emph{não se cruzam com o melhor ViT}: o DINO IN-1k chega a
+\nm{eurosat-ft-dino_in1k-100}\% com $k=100$ e \nm{eurosat-ft-dino_in1k-500}\% com $k=500$, e a comparação pareada
+C4, contra a ResNet-50 sem regularização, continua acima de zero: \nm{C4-eurosat-ft-100-full} com $k=100$ e
+\nm{C4-eurosat-ft-500-full} com $k=500$.
+
+No \textbf{DermaMNIST-C} não há cruzamento: com o treino inteiro o melhor ViT ainda está
+\nm{C4-dermamnist_c-ft-500-full} à frente no FT, e no LP a diferença é de \nm{C4-dermamnist_c-lp-500-full}. A única
+célula cujo intervalo cruza o zero é o FT com $k=5$ (\nm{C4-dermamnist_c-ft-5-full}). Aqui a regularização
+\emph{atrapalha} com o treino inteiro: \nm{dermamnist_c-ft-resnet50_sup+reg-500}\% contra
+\nm{dermamnist_c-ft-resnet50_sup-500}\% sem ela (Seção~\ref{sec:classes}).
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.92\linewidth]{../analysis/forest_C4.pdf}
+\caption{C4, melhor ViT auto-supervisionado $-$ ResNet-50 supervisionada: diferença pareada (\pp) e IC de 95\%.}
+\label{fig:c4}
+\end{figure}
+
+\subsection{DermaMNIST-C: revocação por classe e mudança de prior}
+\label{sec:classes}
+A acurácia balanceada é a média de sete revocações, duas delas medidas em 8 (df) e 17 (vasc) imagens de teste, em
+que cada imagem vale 12,5 e 5,9 \pp\ de revocação. A Tabela~\ref{tab:recall} abre esse número. Com o FT no treino
+inteiro, os ViTs auto-supervisionados acertam também as classes raras (MAE continuado: df
+\nm{rec-ft-mae_cont-df}\%, vasc \nm{rec-ft-mae_cont-vasc}\%) sem sacrificar os nevos (\nm{rec-ft-mae_cont-nv}\%).
+Na ResNet-50 + Regul., a revocação dos nevos cai para \nm{rec-ft-resnet50_sup+reg-nv}\% (contra
+\nm{rec-ft-resnet50_sup-nv}\% sem regularização). Uma explicação provável é que a perda ponderada por classe, o
+mixup/CutMix e a suavização de rótulo, juntos, empurrem as previsões para longe da classe majoritária; não isolamos
+o efeito de cada componente. Como os nevos são 77\% do teste, a acurácia simples e a balanceada caem. A Figura~\ref{fig:conf} mostra a matriz de confusão do MAE continuado.
+
+Nas features congeladas, passar de $k=100$ (quase balanceado) para o treino inteiro (65\% nevos)
+\emph{piora} o LP de vários modelos: DINO \nm{lpdrop-dino_in1k} \pp, MAE continuado \nm{lpdrop-mae_cont} \pp\ e
+ResNet-50 \nm{lpdrop-resnet50_sup} \pp, enquanto o DINOv2 sobe \nm{lpdrop-dinov2} \pp\ e o MAE IN-1k
+\nm{lpdrop-mae_in1k} \pp. A explicação mais simples é a mudança de prior de classe: a regressão logística com pesos
+balanceados não compensa toda a mudança, e o $C$ foi escolhido em $k=100$. O kNN, que vota pela maioria dos
+vizinhos, sofre mais: o DINO cai de \nm{dermamnist_c-knn-dino_in1k-100}\% para
+\nm{dermamnist_c-knn-dino_in1k-500}\%. No fine-tuning, com perda ponderada, o efeito não aparece.
+
+\begin{table}[t]
+\centering\small
+\caption{DermaMNIST-C com o treino inteiro: revocação (\%) por classe no teste, média de 5 sementes (FT) ou valor
+determinístico (LP).}
+\label{tab:recall}
+\input{gen/tab_recall.tex}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.36\linewidth]{../analysis/confusao_mae_cont.pdf}\hspace{1em}
+\includegraphics[width=0.36\linewidth]{../analysis/confusao_resnet50_sup.pdf}
+\caption{Matrizes de confusão normalizadas por linha (\%), DermaMNIST-C, FT com o treino inteiro, média de 5
+sementes: MAE continuado (esquerda) e ResNet-50 supervisionada (direita).}
+\label{fig:conf}
+\end{figure}
+
+\subsection{kNN e métricas secundárias}
+O kNN sobre as features congeladas (Tabelas~\ref{tab:eurosat} e~\ref{tab:derma}) ordena os modelos de outra forma
+que o LP: no EuroSAT o DINO é o melhor em todos os regimes (\nm{eurosat-knn-dino_in1k-5}\% com $k=5$) e o MAE,
+continuado ou não, fica atrás até da ResNet-50 (\nm{eurosat-knn-mae_cont-5}\% contra
+\nm{eurosat-knn-resnet50_sup-5}\%). As features do MAE são boas para um classificador linear treinado, mas a sua
+geometria de distância cosseno é pior, o que é coerente com a diferença entre LP e fine-tuning relatada para o
+MAE~\citep{he2022}. A Tabela~\ref{tab:sec} traz a acurácia no EuroSAT e a AUC-macro no DermaMNIST-C; elas
+confirmam a ordem dada pelas métricas principais.
+
+\begin{table}[t]
+\centering\small
+\caption{Métricas secundárias no teste (média de 5 sementes): acurácia no EuroSAT e AUC-macro no DermaMNIST-C.}
+\label{tab:sec}
+\input{gen/tab_secundarias.tex}
+\end{table}
+
+\subsection{Análises adicionais (\emph{post hoc})}
+\label{sec:extras}
+As análises desta seção foram decididas depois dos resultados principais e usam os mesmos hiperparâmetros
+congelados (com busca própria de $C$ para os modelos novos, na mesma grade e no mesmo protocolo).
+
+\paragraph{Extração das features do DINO e do DINOv2.} O artigo do DINOv2 avalia o LP com o token CLS concatenado à
+média dos tokens de patch~\citep{oquab2024}; o nosso protocolo usou só o CLS. Refizemos o LP e o kNN do DINO e do
+DINOv2 com [CLS; média] (Tabela~\ref{tab:extra}). \ifextras No EuroSAT, a concatenação ajuda o DINOv2: o LP
+melhora \nm{x-dinov2_cm-dinov2-eurosat-lp-5-full} com $k=5$ e \nm{x-dinov2_cm-dinov2-eurosat-lp-500-full} com
+$k=500$. Ajuda menos o DINO (\nm{x-dino_in1k_cm-dino_in1k-eurosat-lp-5-full} com $k=5$). Com a mesma extração nos
+dois modelos, porém, o DINOv2 continua atrás do DINO em todos os regimes:
+\nm{x-dinov2_cm-dino_in1k_cm-eurosat-lp-5-full} com $k=5$ e \nm{x-dinov2_cm-dino_in1k_cm-eurosat-lp-500-full} com
+$k=500$. A conclusão de C3 no EuroSAT, portanto, não depende da extração. No DermaMNIST-C a concatenação não
+ajuda: com $k\le100$ os intervalos cruzam o zero, e com o treino inteiro o LP piora (DINOv2
+\nm{x-dinov2_cm-dinov2-dermamnist_c-lp-500-full}; DINO \nm{x-dino_in1k_cm-dino_in1k-dermamnist_c-lp-500-full}).
+Nesse conjunto, o $C$ escolhido para as duas variantes concatenadas ficou na borda superior da grade ($C=10$), o
+que sugere que o LP de features de 1.536 dimensões estava sub-regularizado ou mal ajustado.
+\else \textit{(em andamento)} \fi
+
+\paragraph{SSL4EO-S12.} Uma ResNet-50 pré-treinada com MoCo v2~\citep{chen2020mocov2} em imagens Sentinel-2 RGB do
+SSL4EO-S12~\citep{wang2022} representa o domínio em escala. Usamos os pesos publicados pelo torchgeo e entradas em
+$[0, 1]$. \ifgeo No LP do EuroSAT ela chega a \nm{eurosat-lp-ssl4eo_moco-5}\% com $k=5$ e
+\nm{eurosat-lp-ssl4eo_moco-500}\% com $k=500$. Fica abaixo do MAE continuado em todos os regimes
+(\nm{x-ssl4eo_moco-mae_cont-eurosat-lp-5-full} com $k=5$; \nm{x-ssl4eo_moco-mae_cont-eurosat-lp-500-full} com
+$k=500$) e acima da ResNet-50 supervisionada no ImageNet (\nm{x-ssl4eo_moco-resnet50_sup-eurosat-lp-5-full} com
+$k=5$). No kNN a ordem se inverte em relação ao MAE: \nm{eurosat-knn-ssl4eo_moco-5}\% com $k=5$, ou
+\nm{x-ssl4eo_moco-mae_cont-eurosat-knn-5-full} sobre o MAE continuado, coerente com a geometria ruim das features do
+MAE para distâncias. Com o mesmo sensor e em escala, o pré-treino contrastivo, portanto, não supera nas features
+congeladas um MAE continuado por \nm{mae-eurosat-min} minutos nas próprias imagens do conjunto. A ressalva é a
+escala de entrada: assumimos $[0, 1]$, e outra normalização pode mudar esses números. \else \textit{(em andamento)} \fi
+
+\ifextras
+\begin{table}[t]
+\centering\scriptsize
+\caption{Análises adicionais: diferenças pareadas (\pp) com IC de 95\% sobre 5 sementes; em negrito, intervalos que
+não cruzam o zero. $\ddagger$: célula determinística (DermaMNIST-C, treino inteiro), sem intervalo.}
+\label{tab:extra}
+\setlength{\tabcolsep}{3pt}
+\resizebox{\linewidth}{!}{\input{gen/tab_extra.tex}}
+\end{table}
+\fi
+
+\paragraph{Sementes extras no DermaMNIST-C.} Com $k$ = 5 e 20 os intervalos de 5 sementes são largos. A proposta
+previa 10 sementes nesse caso; rodamos as sementes 5--9 para todos os modelos e modos (Tabela~\ref{tab:dez}).
+\ifdez Com 10 sementes os intervalos encolhem e algumas conclusões mudam. C1 no LP com $k=20$ passa a excluir o zero
+(\nm{C1-dermamnist_c-lp-20-full10}); com $k=5$ continua cruzando (\nm{C1-dermamnist_c-lp-5-full10}). C1 no FT
+continua não significativa (\nm{C1-dermamnist_c-ft-5-full10} com $k=5$; \nm{C1-dermamnist_c-ft-20-full10} com
+$k=20$). C3 no LP fica significativamente negativa (\nm{C3-dermamnist_c-lp-5-full10} com $k=5$;
+\nm{C3-dermamnist_c-lp-20-full10} com $k=20$), como já era no EuroSAT. C2 no FT com $k=5$
+(\nm{C2-dermamnist_c-ft-5-full10}) e C4 no FT com $k=5$ (\nm{C4-dermamnist_c-ft-5-full10}) também passam a excluir o
+zero. C3 no FT com $k=20$ fica com o limite inferior encostado no zero (\nm{C3-dermamnist_c-ft-20-full10}) e não
+deve ser lida como diferença.
+\begin{table}[t]
+\centering\small
+\caption{DermaMNIST-C, $k$ = 5 e 20: diferenças pareadas (\pp) com 5 e 10 sementes; em negrito, intervalos que não
+cruzam o zero.}
+\label{tab:dez}
+\input{gen/tab_dez.tex}
+\end{table}
+\else \textit{(em andamento)} \fi
+
+\paragraph{CKA.} A similaridade CKA linear~\citep{kornblith2019cka} entre as features de teste mede quanto duas
+representações coincidem. Calculamos o CKA nas features padronizadas por dimensão, que são as que o LP vê
+(Tabela~\ref{tab:cka}). \ifcka O CKA bruto engana aqui. Nas features do MAE (média dos patches), uma única direção
+concentra \nm{toppc-eurosat-mae_in1k}\% da variância no EuroSAT e \nm{toppc-dermamnist_c-mae_in1k}\% no
+DermaMNIST-C, contra \nm{toppc-eurosat-dino_in1k}\% no DINO. Por isso o CKA bruto entre o MAE IN-1k e o MAE
+continuado é \nm{ckaraw-eurosat-mae_cont-mae_in1k}: ele mede só essa direção. Padronizado, o valor cai para
+\nm{cka-eurosat-mae_cont-mae_in1k} no EuroSAT e \nm{cka-dermamnist_c-mae_cont-mae_in1k} no DermaMNIST-C. O pré-treino
+continuado muda moderadamente a representação, o bastante para mover o LP em até \nm{C1-eurosat-lp-5} \pp\ Entre DINO
+e DINOv2, o CKA padronizado é \nm{cka-eurosat-dino_in1k-dinov2} no EuroSAT e \nm{cka-dermamnist_c-dino_in1k-dinov2}
+no DermaMNIST-C: a escala muda a representação \emph{mais} do que o pré-treino continuado, mas sem ganho.
+\begin{table}[t]
+\centering\scriptsize
+\caption{CKA linear entre as features congeladas de teste, padronizadas por dimensão.}
+\label{tab:cka}
+\input{gen/tab_cka.tex}
+\end{table}
+\else \textit{(em andamento)} \fi
+
+% =============================================================================
+\section{Discussão}
+\label{sec:disc}
+% =============================================================================
+\paragraph{Pré-treinar no domínio compensa a escala?} Para features congeladas, sim, neste estudo: no EuroSAT,
+\nm{mae-eurosat-min} minutos de pré-treino continuado em 20.600 imagens sem rótulo produzem o melhor LP em todos os
+regimes, à frente de modelos pré-treinados em 1,28 M (DINO) e 142 M imagens (DINOv2). No DermaMNIST-C o efeito tem o
+mesmo sinal, mas é menor que a incerteza na maioria das células. Com fine-tuning, a vantagem cai a menos de 1 \pp\
+no EuroSAT a partir de $k=100$; no DermaMNIST-C ela reaparece com o treino inteiro (\nm{C1-dermamnist_c-ft-500}
+\pp).
+
+\paragraph{Pergunta 1: onde as curvas se cruzam.} No EuroSAT, com fine-tuning, a curva supervisionada cruza a de
+alguns ViTs auto-supervisionados a partir de $k=100$: a ResNet-50 + Regul.\ supera o MAE IN-1k e empata com o MAE
+continuado com $k=100$, e a ResNet-50 sem regularização supera o MAE IN-1k com $k=500$. Ela não cruza a do melhor
+ViT (DINO IN-1k): a vantagem pareada de C4 no FT cai para \nm{C4-eurosat-ft-500} \pp\ com $k=500$, ainda com o
+intervalo acima de zero. No DermaMNIST-C as curvas não se aproximam até o treino inteiro.
+
+\paragraph{Pergunta 2: o domínio importa.} Sim. No domínio quase balanceado, a vantagem dos modelos
+auto-supervisionados sobre o supervisionado diminui com os rótulos; no desbalanceado ela não diminui (FT:
+\nm{C4-dermamnist_c-ft-20} \pp\ com $k=20$ e \nm{C4-dermamnist_c-ft-500} \pp\ com o treino inteiro). Isso é
+coerente com \citet{raghu2019}: as features supervisionadas do ImageNet servem mal à dermatoscopia, e o fine-tuning
+de 2.000 passos não basta para corrigir isso.
+
+\paragraph{Pergunta 3: objetivo, dados ou adaptação.} O modo de adaptação é o fator de maior efeito: o fine-tuning
+comprime as diferenças entre pré-treinos, de dezenas de \pp\ no LP com $k=5$ para poucos \pp\ com $k$ grande. Entre
+os pré-treinos, os dados do domínio (C1) e o objetivo (C2) têm efeitos de magnitude parecida com poucos rótulos (no
+LP do EuroSAT com $k=5$: \nm{C1-eurosat-lp-5} e \nm{C2-eurosat-lp-5} \pp), e a escala com outra receita (C3) não mostrou ganho; nas features congeladas do EuroSAT, o efeito foi negativo
+(de \nm{C3-eurosat-lp-5} \pp\ com $k=5$ a \nm{C3-eurosat-lp-500} \pp\ com $k=500$, todos com intervalo abaixo de
+zero).
+
+\paragraph{Hipóteses.} \textbf{H1} (DINOv2 vence com poucos rótulos no EuroSAT): \emph{refutada} nas features
+congeladas, em que o DINOv2 fica atrás do MAE continuado e do DINO; no fine-tuning com $k=5$ ele tem a maior média
+(\nm{eurosat-ft-dinov2-5}\%), mas empata com o DINO (C3: \nm{C3-eurosat-ft-5-full}). \textbf{H2} (C1 positiva):
+\emph{confirmada} no EuroSAT, em que o MAE continuado não só reduz a distância como a inverte no LP; no DermaMNIST-C,
+confirmada apenas em parte, com intervalos que cruzam o zero na maioria das células. \textbf{H3} (vantagem do SSL
+diminui no DermaMNIST-C e com muitos rótulos): \emph{parcial}, porque diminui com os rótulos no EuroSAT, mas não no
+DermaMNIST-C, em que é maior e persistente.
+
+\paragraph{O que as análises adicionais mudam.} Nenhuma das conclusões principais se inverte. A de C3 resiste à
+mudança na extração das features e, com 10 sementes, fica mais forte no DermaMNIST-C (LP negativo com $k$ = 5 e 20).
+C1 no LP do DermaMNIST-C ganha um regime significativo ($k=20$), mas C1 no FT com poucos rótulos continua
+inconclusiva. O modelo do domínio em escala (SSL4EO-S12) fica entre a ResNet-50 supervisionada e o MAE continuado no
+LP. O CKA mostra que o pré-treino continuado altera a representação de forma moderada, e não superficial como o CKA
+bruto sugeriria.
+
+\paragraph{Por que o fine-tuning comprime as diferenças.} Com 2.000 passos e a taxa do backbone a 0,1$\times$ a da
+cabeça, o fine-tuning adapta todas as camadas ao domínio; o pré-treino passa a valer como inicialização, e boas
+inicializações convergem para desempenhos parecidos quando há rótulos suficientes. Com $k=5$ (50 imagens no
+EuroSAT, 200 passos) não há dados para essa adaptação, e a qualidade das features iniciais volta a dominar.
+
+\paragraph{Ressalvas sobre o DINOv2.} O resultado de C3 deve ser lido com três cuidados. O DINOv2 foi treinado com
+patch 14 e alta resolução, e nós o usamos a 224 px; o EuroSAT, além disso, é ampliado de 64 px, de modo que cada
+patch de 14 px cobre uma região de cerca de 4 px da imagem original. O nosso LP usou só o token CLS, enquanto o
+artigo usa [CLS; média dos patches]; a verificação \emph{post hoc} (Seção~\ref{sec:extras}) mostra que essa
+extração melhora o DINOv2 no EuroSAT, mas não o bastante para alcançar o DINO com a mesma extração. E os
+hiperparâmetros do DINOv2 no FT ficaram na borda
+inferior da grade de taxa de aprendizado (Tabela~\ref{tab:hp}), o que sugere que uma grade maior poderia
+favorecê-lo.
+
+% =============================================================================
+\section{Limitações}
+% =============================================================================
+\begin{itemize}
+  \item \textbf{Busca de hiperparâmetros}: uma semente, um regime ($k=100$) e grades pequenas, como declarado na
+    proposta. Várias escolhas ficaram na borda da grade (sublinhadas na Tabela~\ref{tab:hp}), e as mesmas escolhas
+    valem para todos os regimes.
+  \item \textbf{O MAE continuado herda os hiperparâmetros do MAE IN-1k}, porque não existia na hora da busca; isso
+    tende a desfavorecê-lo, não a favorecê-lo.
+  \item \textbf{Validação do DermaMNIST-C pequena}: 225 imagens, com 5 df e 7 vasc, o que torna ruidosa a escolha
+    de hiperparâmetros nesse conjunto.
+  \item \textbf{Classes raras no teste}: 8 imagens de df e 17 de vasc; a acurácia balanceada herda essa variância.
+  \item \textbf{Um único orçamento de pré-treino continuado} (\nm{mae-eurosat-min}--\nm{mae-dermamnist_c-min} min);
+    não medimos como C1 varia com a duração.
+  \item \textbf{Resolução}: todos os modelos a 224 px; o EuroSAT é ampliado de 64 px.
+  \item \textbf{C3 e C4 são confundidas por desenho}: C3 mistura dados, escala e receita; C4 mistura supervisão,
+    arquitetura e tamanho (CNN de 25 M contra ViT de 86 M).
+  \item \textbf{LP das features concatenadas no DermaMNIST-C}: $C$ na borda superior da grade ($C=10$) para o DINO e
+    o DINOv2 com [CLS; média]; o resultado negativo nesse conjunto pode refletir a grade, não a extração.
+  \item \textbf{SSL4EO-S12}: os pesos esperam reflectâncias Sentinel-2 numa escala que o EuroSAT RGB não fornece;
+    assumimos entradas em $[0, 1]$, como no pré-treino RGB do SSL4EO-S12, e o resultado depende dessa suposição.
+  \item \textbf{Análises adicionais} são \emph{post hoc} e foram tratadas à parte das comparações declaradas.
+  \item \textbf{Os intervalos medem só a variação entre sementes.} O conjunto de teste é fixo, então os intervalos
+    $t$ não capturam a variação de amostragem do teste. Isso pesa no DermaMNIST-C, em que cada imagem de df vale
+    12,5 \pp\ de revocação. Nas células determinísticas usamos bootstrap das imagens de teste, mas não nas demais.
+  \item \textbf{Comparações múltiplas.} São 64 células nas comparações principais (Tabela~\ref{tab:comp}), além das
+    análises adicionais, sem correção para comparações múltiplas; alguns intervalos que não cruzam o zero são
+    esperados por acaso.
+  \item \textbf{Escolha do melhor ViT em C4.} A regra foi declarada antes dos experimentos, mas a escolha usa as
+    médias no conjunto de teste, o que tende a superestimar C4 levemente; o ideal seria escolher na validação.
+  \item \textbf{Assimetria entre domínio e escala.} Só o MAE teve o pré-treino continuado no domínio. Um DINO ou
+    DINOv2 continuado responderia mais diretamente se pré-treinar no domínio compensa a escala.
+  \item \textbf{Muitas épocas no fine-tuning com poucos rótulos.} Com $k=5$, os 200 passos de lote 64 correspondem
+    a cerca de 256 épocas no EuroSAT (50 imagens) e 366 no DermaMNIST-C (35 imagens), sem early stopping.
+\end{itemize}
+
+\begin{table}[t]
+\centering\scriptsize
+\caption{Grades da busca de hiperparâmetros ($k=100$, semente 0, validação) e escolhas congeladas. Sublinhado:
+escolha na borda de uma grade de 3 ou mais valores. FT: lote 64; lr da cabeça, backbone a 0,1$\times$ (1,0$\times$ na
+ResNet-18 do zero).}
+\label{tab:hp}
+\setlength{\tabcolsep}{3pt}
+\resizebox{\linewidth}{!}{\input{gen/tab_hp.tex}}
+\end{table}
+
+% =============================================================================
+\section{Conclusão}
+% =============================================================================
+Fora do domínio do ImageNet, um pré-treino auto-supervisionado curto e barato no próprio domínio (\nm{gpu-mae} h de
+GPU nos dois conjuntos) rendeu mais do que 110$\times$ mais dados genéricos, com uma receita diferente (DINOv2
+contra DINO), quando o backbone fica congelado: no EuroSAT, \nm{mae-eurosat-min} minutos de MAE
+continuado bastaram para o melhor linear probe em todos os regimes. Quando é possível fazer fine-tuning e há
+rótulos suficientes, a escolha do pré-treino importa cada vez menos no domínio quase balanceado (a partir de
+$k\approx100$ no EuroSAT), mas continua importando no domínio desbalanceado, em que todos os ViTs
+auto-supervisionados superam a ResNet-50 supervisionada até com o treino inteiro. Na prática: com poucos rótulos ou
+sem orçamento para fine-tuning, vale continuar o pré-treino no domínio; com fine-tuning e muitos rótulos num domínio
+balanceado, uma ResNet-50 supervisionada fica a menos de 1 \pp\ dos ViTs auto-supervisionados.
+
+% =============================================================================
+\section*{Reprodutibilidade}
+% =============================================================================
+O código está organizado como pacote Python (\texttt{src/ood\_ssl}: \texttt{dataloaders}, \texttt{models},
+\texttt{experiments}), com testes. Cada execução é uma linha de um manifesto JSONL (\texttt{configs/}); o
+executor pula as execuções cujo resultado já existe, o que o torna retomável, e grava as probabilidades previstas
+de cada imagem de teste, das quais saem todas as métricas, intervalos e tabelas (\texttt{scripts/analyze.py},
+\texttt{report/gen\_tables.py}). Os manifestos somam \nm{n-plan} execuções, das quais \nm{n-hp} são da busca de
+hiperparâmetros (incluindo a das análises adicionais); nenhuma falhou. Tudo rodou numa GPU
+NVIDIA L40 de 48 GB: \nm{gpu-ft} h de GPU nos \nm{n-ft} fine-tunings principais, \nm{gpu-mae} h no pré-treino
+continuado e \nm{gpu-hp} h na busca.
+
+\bibliographystyle{abbrvnat}
+\bibliography{referencias}
+
+\end{document}

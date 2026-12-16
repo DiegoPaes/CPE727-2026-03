@@ -1,0 +1,117 @@
+{
+  "experimento": "norberto-longo",
+  "data_utc": "2026-12-15T10:56:27.274237+00:00",
+  "accuracy_validacao": 0.9704285356277671,
+  "f1_macro_validacao": 0.9709772725097041,
+  "relatorio_classificacao_validacao": {
+    "poder": {
+      "precision": 0.9712252475247525,
+      "recall": 0.9509239624356256,
+      "f1-score": 0.9609673962957294,
+      "support": 3301.0
+    },
+    "mercado": {
+      "precision": 0.9500784929356358,
+      "recall": 0.9630808402291534,
+      "f1-score": 0.9565354828512723,
+      "support": 3142.0
+    },
+    "esporte": {
+      "precision": 0.9899328859060402,
+      "recall": 0.9969584319026699,
+      "f1-score": 0.9934332379188415,
+      "support": 2959.0
+    },
+    "mundo": {
+      "precision": 0.972027972027972,
+      "recall": 0.9739198131568704,
+      "f1-score": 0.972972972972973,
+      "support": 2569.0
+    },
+    "accuracy": 0.9704285356277671,
+    "macro avg": {
+      "precision": 0.9708161495986002,
+      "recall": 0.9712207619310798,
+      "f1-score": 0.9709772725097041,
+      "support": 11971.0
+    },
+    "weighted avg": {
+      "precision": 0.9704713421116706,
+      "recall": 0.9704285356277671,
+      "f1-score": 0.9704055117250288,
+      "support": 11971.0
+    }
+  },
+  "matriz_confusao_validacao": [
+    [
+      3139,
+      101,
+      19,
+      42
+    ],
+    [
+      87,
+      3026,
+      6,
+      23
+    ],
+    [
+      2,
+      0,
+      2950,
+      7
+    ],
+    [
+      4,
+      58,
+      5,
+      2502
+    ]
+  ],
+  "ordem_categorias": [
+    "poder",
+    "mercado",
+    "esporte",
+    "mundo"
+  ],
+  "num_treino": 55864,
+  "num_validacao": 11971,
+  "num_teste_reservado": 11971,
+  "teste_avaliado": false,
+  "loss_media_treino": 0.11549245624641255,
+  "tempo_treino_segundos": 1493.7174660968594,
+  "tempo_validacao_segundos": 119.16507779597305,
+  "pico_memoria_gpu_gb": 17.190994262695312,
+  "versao_torch": "2.6.0+cu124",
+  "versao_transformers": "4.51.3",
+  "configuracao": {
+    "id": "norberto-longo",
+    "dataset": "emdemor/news-of-the-brazilian-newspaper",
+    "fingerprint": "b07a8abfd306fc791a1a96346433aa0cac7ee5e87369cc21656938c3fa4bcf7d",
+    "seed": 43,
+    "categorias": [
+      "poder",
+      "mercado",
+      "esporte",
+      "mundo"
+    ],
+    "modelo_base": "Itau-Unibanco/NorBERTo-base",
+    "arquitetura": "ModernBERT sequence classification",
+    "hierarquico": false,
+    "blocos_bertimbau": null,
+    "microbatch_blocos": null,
+    "max_length": 8192,
+    "truncation": true,
+    "epochs": 1,
+    "batch_size": 2,
+    "learning_rate": 2e-05,
+    "mixed_precision": "bf16 autocast",
+    "train_size": 55864,
+    "validation_size": 11971,
+    "test_evaluated": false
+  },
+  "noticias_truncadas_total": 15,
+  "noticias_truncadas_treino": 9,
+  "noticias_truncadas_validacao": 2,
+  "observacao_truncamento": "O tokenizer usa truncation=True. Contagem baseada na analise publica previa. Nenhuma metrica de desempenho do conjunto de teste foi calculada."
+}

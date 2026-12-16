@@ -1,0 +1,27 @@
+[build-system]
+requires = ["setuptools>=61.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "tese"
+version = "0.1.0"
+description = "Dissertação: dados da B3, modelos de previsão do prêmio de risco e experimentos."
+requires-python = ">=3.10"
+dependencies = [
+    "pandas>=2.0.0",
+    "numpy>=1.24.0",
+    "requests>=2.28.0",
+    "pyarrow>=12.0.0",
+    "yfinance>=0.2.40",
+    "scikit-learn>=1.3.0",
+    "optuna>=3.6.0",
+    "torch>=2.14.0",
+    "matplotlib>=3.7.0",
+]
+# versões exatas usadas na dissertação: ver requirements.txt
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

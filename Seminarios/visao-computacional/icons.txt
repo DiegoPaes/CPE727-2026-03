@@ -1,0 +1,15 @@
+# Ícones MDI usados na apresentação (um por linha, kebab-case).
+# Busca: https://pictogrammers.com/library/mdi/
+# Depois de editar: python3 tools/mdi_icons.py
+
+# Marcadores do roteiro
+alert-circle-outline      # [!] crítica ao D2L
+star-four-points          # [*] conceito reutilizado adiante
+book-open-variant         # seção do d2l
+
+# Partes da apresentação
+image-outline             # classificação
+vector-square             # detecção
+select-group              # segmentação
+creation                  # síntese
+white-balance-sunny       # estudo de caso (Sol)

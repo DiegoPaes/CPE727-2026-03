@@ -1,0 +1,192 @@
+ticker,sector,industry
+AALR3,Healthcare,Diagnostics & Research
+ABCB4,Financial Services,Banks - Regional
+ABEV3,Consumer Defensive,Beverages - Brewers
+AERI3,Industrials,Specialty Industrial Machinery
+AGRO3,Consumer Defensive,Farm Products
+ALOS3,Real Estate,Real Estate Services
+ALPA4,Consumer Cyclical,Footwear & Accessories
+AMAR3,Consumer Cyclical,Apparel Retail
+AMBP3,Industrials,Waste Management
+AMER3,Consumer Cyclical,Internet Retail
+ANIM3,Consumer Defensive,Education & Training Services
+ARML3,Industrials,Rental & Leasing Services
+ASAI3,Consumer Defensive,Grocery Stores
+AURE3,Utilities,Utilities - Renewable
+AXIA3,Utilities,Utilities - Renewable
+AZEV3,Industrials,Engineering & Construction
+AZEV4,Industrials,Engineering & Construction
+AZZA3,Consumer Cyclical,Footwear & Accessories
+B3SA3,Financial Services,Financial Data & Stock Exchanges
+BBAS3,Financial Services,Banks - Regional
+BBDC3,Financial Services,Banks - Regional
+BBDC4,Financial Services,Banks - Regional
+BBSE3,Financial Services,Insurance - Diversified
+BEEF3,Consumer Defensive,Packaged Foods
+BHIA3,Consumer Cyclical,Specialty Retail
+BIOM3,Healthcare,Biotechnology
+BLAU3,Healthcare,Drug Manufacturers - Specialty & Generic
+BMOB3,Communication Services,Entertainment
+BRAP4,Financial Services,Asset Management
+BRAV3,Energy,Oil & Gas E&P
+BRKM5,Basic Materials,Chemicals
+BRPR3,Sem classificacao,Sem classificacao
+BRSR6,Financial Services,Banks - Regional
+CAML3,Consumer Defensive,Packaged Foods
+CASH3,Communication Services,Internet Content & Information
+CBAV3,Basic Materials,Aluminum
+CEAB3,Consumer Cyclical,Specialty Retail
+CMIG3,Utilities,Utilities - Regulated Electric
+CMIG4,Utilities,Utilities - Regulated Electric
+CMIN3,Basic Materials,Steel
+COGN3,Consumer Defensive,Education & Training Services
+CPFE3,Utilities,Utilities - Regulated Electric
+CPLE3,Utilities,Utilities - Regulated Electric
+CSAN3,Energy,Oil & Gas Refining & Marketing
+CSMG3,Utilities,Utilities - Regulated Water
+CSNA3,Basic Materials,Steel
+CURY3,Real Estate,Real Estate - Development
+CVCB3,Consumer Cyclical,Travel Services
+CXSE3,Financial Services,Insurance - Diversified
+CYRE3,Consumer Cyclical,Residential Construction
+DASA3,Healthcare,Diagnostics & Research
+DESK3,Communication Services,Telecom Services
+DIRR3,Real Estate,Real Estate - Development
+DXCO3,Basic Materials,Lumber & Wood Production
+ECOM3,Technology,Software - Application
+ECOR3,Industrials,Infrastructure Operations
+EGIE3,Utilities,Utilities - Renewable
+EMBJ3,Industrials,Aerospace & Defense
+ENEV3,Utilities,Utilities - Diversified
+EQTL3,Utilities,Utilities - Regulated Electric
+ESPA3,Consumer Cyclical,Personal Services
+ETER3,Industrials,Building Products & Equipment
+EVEN3,Real Estate,Real Estate - Development
+EZTC3,Real Estate,Real Estate - Development
+FESA4,Basic Materials,Steel
+FHER3,Basic Materials,Agricultural Inputs
+FLRY3,Healthcare,Diagnostics & Research
+FRAS3,Consumer Cyclical,Auto Parts
+GFSA3,Consumer Cyclical,Residential Construction
+GGBR4,Basic Materials,Steel
+GGPS3,Industrials,Specialty Business Services
+GMAT3,Consumer Cyclical,Department Stores
+GOAU4,Basic Materials,Steel
+GRND3,Consumer Cyclical,Footwear & Accessories
+HAPV3,Financial Services,Insurance - Life
+HBOR3,Real Estate,Real Estate Services
+HBSA3,Industrials,Integrated Freight & Logistics
+HYPE3,Healthcare,Drug Manufacturers - Specialty & Generic
+IFCM3,Industrials,Specialty Business Services
+IGTI3,Real Estate,Real Estate Services
+INEP3,Industrials,Specialty Industrial Machinery
+INTB3,Industrials,Building Products & Equipment
+IRBR3,Financial Services,Insurance - Reinsurance
+ISAE4,Utilities,Utilities - Independent Power Producers
+ITSA4,Industrials,Conglomerates
+ITUB3,Financial Services,Banks - Regional
+ITUB4,Financial Services,Banks - Regional
+JALL3,Consumer Defensive,Confectioners
+JHSF3,Real Estate,Real Estate - Development
+JSLG3,Industrials,Integrated Freight & Logistics
+KEPL3,Industrials,Farm & Heavy Construction Machinery
+KLBN4,Basic Materials,Paper & Paper Products
+LAVV3,Real Estate,Real Estate Services
+LEVE3,Consumer Cyclical,Auto Parts
+LIGT3,Utilities,Utilities - Renewable
+LJQQ3,Consumer Cyclical,Specialty Retail
+LOGG3,Real Estate,Real Estate Services
+LOGN3,Industrials,Integrated Freight & Logistics
+LREN3,Consumer Cyclical,Department Stores
+LUPA3,Energy,Oil & Gas Equipment & Services
+LWSA3,Technology,Software - Infrastructure
+MBRF3,Consumer Defensive,Packaged Foods
+MDIA3,Consumer Defensive,Packaged Foods
+MDNE3,Real Estate,Real Estate Services
+MEAL3,Consumer Cyclical,Restaurants
+MGLU3,Consumer Cyclical,Specialty Retail
+MILS3,Industrials,Rental & Leasing Services
+MLAS3,Technology,Electronics & Computer Distribution
+MOTV3,Industrials,Infrastructure Operations
+MOVI3,Industrials,Rental & Leasing Services
+MRVE3,Real Estate,Real Estate - Development
+MULT3,Real Estate,Real Estate Services
+MYPK3,Consumer Cyclical,Auto Parts
+NATU3,Consumer Defensive,Household & Personal Products
+NEXP3,Real Estate,Real Estate Services
+OIBR3,Communication Services,Telecom Services
+OIBR4,Communication Services,Telecom Services
+ONCO3,Healthcare,Medical Care Facilities
+OPCT3,Industrials,Specialty Business Services
+ORVR3,Industrials,Waste Management
+PCAR3,Consumer Cyclical,Department Stores
+PETR3,Energy,Oil & Gas Integrated
+PETR4,Energy,Oil & Gas Integrated
+PGMN3,Healthcare,Pharmaceutical Retailers
+PINE4,Financial Services,Banks - Regional
+PLPL3,Real Estate,Real Estate - Development
+PMAM3,Basic Materials,Copper
+PNVL3,Healthcare,Drug Manufacturers - General
+POMO3,Industrials,Farm & Heavy Construction Machinery
+POMO4,Industrials,Farm & Heavy Construction Machinery
+POSI3,Technology,Computer Hardware
+PRIO3,Energy,Oil & Gas E&P
+PRNR3,Industrials,Engineering & Construction
+PSSA3,Financial Services,Insurance - Diversified
+PTBL3,Industrials,Building Products & Equipment
+QUAL3,Healthcare,Healthcare Plans
+RADL3,Healthcare,Pharmaceutical Retailers
+RAIL3,Industrials,Railroads
+RAIZ4,Utilities,Utilities - Renewable
+RAIZ55,Utilities,Utilities - Renewable
+RANI3,Consumer Cyclical,Packaging & Containers
+RAPT4,Industrials,Farm & Heavy Construction Machinery
+RCSL3,Industrials,Specialty Industrial Machinery
+RCSL4,Industrials,Specialty Industrial Machinery
+RDOR3,Healthcare,Medical Care Facilities
+RECV3,Energy,Oil & Gas E&P
+RENT3,Industrials,Rental & Leasing Services
+RIAA3,Consumer Cyclical,Apparel Manufacturing
+ROMI3,Industrials,Industrial Distribution
+SAPR4,Utilities,Utilities - Regulated Water
+SAUD3,Healthcare,Healthcare Plans
+SBFG3,Consumer Cyclical,Specialty Retail
+SBSP3,Utilities,Utilities - Regulated Water
+SEER3,Consumer Defensive,Education & Training Services
+SEQL3,Industrials,Integrated Freight & Logistics
+SIMH3,Industrials,Rental & Leasing Services
+SLCE3,Consumer Defensive,Farm Products
+SMFT3,Consumer Cyclical,Leisure
+SMTO3,Basic Materials,Specialty Chemicals
+SOJA3,Basic Materials,Agricultural Inputs
+SUZB3,Basic Materials,Paper & Paper Products
+SYNE3,Real Estate,Real Estate Services
+TASA4,Industrials,Aerospace & Defense
+TCSA3,Real Estate,Real Estate - Development
+TEND3,Real Estate,Real Estate - Development
+TFCO4,Consumer Cyclical,Apparel Retail
+TGMA3,Industrials,Trucking
+TIMS3,Communication Services,Telecom Services
+TOKY3,Consumer Cyclical,Specialty Retail
+TOTS3,Technology,Software - Application
+TPIS3,Industrials,Infrastructure Operations
+TRIS3,Real Estate,Real Estate - Development
+TTEN3,Basic Materials,Agricultural Inputs
+TUPY3,Industrials,Metal Fabrication
+UGPA3,Energy,Oil & Gas Refining & Marketing
+UNIP6,Basic Materials,Chemicals
+USIM3,Basic Materials,Steel
+USIM5,Basic Materials,Steel
+VALE3,Basic Materials,Other Industrial Metals & Mining
+VAMO3,Industrials,Rental & Leasing Services
+VBBR3,Consumer Cyclical,Specialty Retail
+VIVA3,Consumer Cyclical,Luxury Goods
+VIVR3,Real Estate,Real Estate - Development
+VIVT3,Communication Services,Telecom Services
+VLID3,Industrials,Specialty Business Services
+VTRU3,Consumer Defensive,Education & Training Services
+VULC3,Consumer Cyclical,Footwear & Accessories
+VVEO3,Healthcare,Medical Distribution
+WEGE3,Industrials,Electrical Equipment & Parts
+WIZC3,Financial Services,Insurance Brokers
+YDUQ3,Consumer Defensive,Education & Training Services

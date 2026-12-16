@@ -1,0 +1,16 @@
+\begin{tabular}{llp{6.2cm}ll}\toprule
+modelo & modo & grade & EuroSAT & DermaMNIST-C\\\midrule
+ResNet-18 do zero & FT & lr $\in\{0{,}03; 0{,}1; 0{,}3\}$, wd $\in\{0{,}0005; 5\cdot10^{-5}\}$ & lr \underline{$0{,}03$}, wd $5\cdot10^{-5}$ & lr $0{,}1$, wd $0{,}0005$\\
+ResNet-50 sup. & FT & lr $\in\{0{,}01; 0{,}03; 0{,}1\}$, wd $\in\{0{,}0001; 1\cdot10^{-5}\}$ & lr \underline{$0{,}1$}, wd $0{,}0001$ & lr \underline{$0{,}1$}, wd $0{,}0001$\\
+ResNet-50 sup. + Regul. & FT & lr $\in\{0{,}01; 0{,}03; 0{,}1\}$, wd $\in\{0{,}0001; 1\cdot10^{-5}\}$ & lr \underline{$0{,}1$}, wd $0{,}0001$ & lr $0{,}03$, wd $0{,}0001$\\
+MAE IN-1k (Controle A) (e MAE cont.) & FT & lr $\in\{0{,}0003; 0{,}001; 0{,}003\}$, wd $\in\{0{,}05; 0{,}01\}$ & lr $0{,}001$, wd $0{,}05$ & lr $0{,}001$, wd $0{,}05$\\
+DINO IN-1k (Controle B) & FT & lr $\in\{0{,}0003; 0{,}001; 0{,}003\}$, wd $\in\{0{,}05; 0{,}01\}$ & lr \underline{$0{,}0003$}, wd $0{,}05$ & lr \underline{$0{,}0003$}, wd $0{,}05$\\
+DINOv2 & FT & lr $\in\{0{,}0003; 0{,}001; 0{,}003\}$, wd $\in\{0{,}05; 0{,}01\}$ & lr \underline{$0{,}0003$}, wd $0{,}01$ & lr \underline{$0{,}0003$}, wd $0{,}01$\\
+ResNet-50 sup. & LP & $C\in\{0{,}01; 0{,}1; 1; 10\}$ & $C$ = \underline{$10$} & $C$ = \underline{$0{,}01$}\\
+MAE IN-1k (Controle A) (e MAE cont.) & LP & $C\in\{0{,}01; 0{,}1; 1; 10\}$ & $C$ = $0{,}1$ & $C$ = \underline{$10$}\\
+DINO IN-1k (Controle B) & LP & $C\in\{0{,}01; 0{,}1; 1; 10\}$ & $C$ = \underline{$0{,}01$} & $C$ = $1$\\
+DINOv2 & LP & $C\in\{0{,}01; 0{,}1; 1; 10\}$ & $C$ = \underline{$0{,}01$} & $C$ = $0{,}1$\\
+DINO [CLS; média] & LP & $C\in\{0{,}01; 0{,}1; 1; 10\}$ & $C$ = $0{,}1$ & $C$ = \underline{$10$}\\
+DINOv2 [CLS; média] & LP & $C\in\{0{,}01; 0{,}1; 1; 10\}$ & $C$ = $1$ & $C$ = \underline{$10$}\\
+SSL4EO-S12 MoCo & LP & $C\in\{0{,}01; 0{,}1; 1; 10\}$ & $C$ = \underline{$0{,}01$} & --\\
+\bottomrule\end{tabular}

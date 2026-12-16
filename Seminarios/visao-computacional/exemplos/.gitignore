@@ -1,0 +1,12 @@
+# dados baixados pelos notebooks (exceto as obras do notebook 25), checkpoints, saídas e logs
+data/*
+!data/estilo/
+**/checkpoints/
+**/checkpoints_quick/
+*.pt
+**/saidas/
+**/saidas_quick/
+logs/
+resultados*_quick.json
+__pycache__/
+.venv/

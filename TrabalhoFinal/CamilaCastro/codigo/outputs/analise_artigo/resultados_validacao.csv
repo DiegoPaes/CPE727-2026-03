@@ -1,0 +1,9 @@
+experimento,accuracy,f1_macro,configuracao
+TF-IDF completo,0.965,0.9657,texto completo
+TF-IDF títulos,0.9225,0.9233,somente títulos
+TF-IDF 128 tokens,0.9571,0.9579,128 tokens
+TF-IDF sem stopwords,0.9661,0.9667,"spaCy, 403 stopwords"
+TF-IDF sem títulos semelhantes,0.9648,0.9654,11788 notícias na validação
+BiLSTM completa,0.9198,0.9208,"100 palavras, 2 épocas"
+BERTimbau 128,0.9538,0.9543,"batch 2, 1 época"
+BERTimbau 256,0.9664,0.9674,"batch 16, melhor época: 1"

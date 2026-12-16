@@ -1,0 +1,17 @@
+{\tiny\setlength{\tabcolsep}{4pt}\begin{tabular}{llp{5.2cm}ll}\toprule
+modelo & modo & grade & EuroSAT & DermaMNIST-C\\\midrule
+ResNet-18 do zero & FT & lr $\in\{0{,}03, 0{,}1, 0{,}3\}$, wd $\in\{0{,}0005, 5\text{e-}5\}$ & lr \textcolor{dexpiRed}{$0{,}03$}, wd \textcolor{dexpiRed}{$5\text{e-}5$} & lr $0{,}1$, wd \textcolor{dexpiRed}{$0{,}0005$}\\
+ResNet-50 sup. & FT & lr $\in\{0{,}01, 0{,}03, 0{,}1\}$, wd $\in\{0{,}0001, 1\text{e-}5\}$ & lr \textcolor{dexpiRed}{$0{,}1$}, wd \textcolor{dexpiRed}{$0{,}0001$} & lr \textcolor{dexpiRed}{$0{,}1$}, wd \textcolor{dexpiRed}{$0{,}0001$}\\
+ResNet-50 + Regul. & FT & lr $\in\{0{,}01, 0{,}03, 0{,}1\}$, wd $\in\{0{,}0001, 1\text{e-}5\}$ & lr \textcolor{dexpiRed}{$0{,}1$}, wd \textcolor{dexpiRed}{$0{,}0001$} & lr $0{,}03$, wd \textcolor{dexpiRed}{$0{,}0001$}\\
+MAE IN-1k (MAE cont.\ herda) & FT & lr $\in\{0{,}0003, 0{,}001, 0{,}003\}$, wd $\in\{0{,}05, 0{,}01\}$ & lr $0{,}001$, wd \textcolor{dexpiRed}{$0{,}05$} & lr $0{,}001$, wd \textcolor{dexpiRed}{$0{,}05$}\\
+DINO IN-1k & FT & lr $\in\{0{,}0003, 0{,}001, 0{,}003\}$, wd $\in\{0{,}05, 0{,}01\}$ & lr \textcolor{dexpiRed}{$0{,}0003$}, wd \textcolor{dexpiRed}{$0{,}05$} & lr \textcolor{dexpiRed}{$0{,}0003$}, wd \textcolor{dexpiRed}{$0{,}05$}\\
+DINOv2 & FT & lr $\in\{0{,}0003, 0{,}001, 0{,}003\}$, wd $\in\{0{,}05, 0{,}01\}$ & lr \textcolor{dexpiRed}{$0{,}0003$}, wd \textcolor{dexpiRed}{$0{,}01$} & lr \textcolor{dexpiRed}{$0{,}0003$}, wd \textcolor{dexpiRed}{$0{,}01$}\\
+ResNet-50 sup. & LP & $C\in\{0{,}01, 0{,}1, 1, 10\}$ & $C$ = \textcolor{dexpiRed}{$10$} & $C$ = \textcolor{dexpiRed}{$0{,}01$}\\
+MAE IN-1k & LP & $C\in\{0{,}01, 0{,}1, 1, 10\}$ & $C$ = $0{,}1$ & $C$ = \textcolor{dexpiRed}{$10$}\\
+DINO IN-1k & LP & $C\in\{0{,}01, 0{,}1, 1, 10\}$ & $C$ = \textcolor{dexpiRed}{$0{,}01$} & $C$ = $1$\\
+DINOv2 & LP & $C\in\{0{,}01, 0{,}1, 1, 10\}$ & $C$ = \textcolor{dexpiRed}{$0{,}01$} & $C$ = $0{,}1$\\
+DINO [CLS;\,média] & LP & $C\in\{0{,}01, 0{,}1, 1, 10\}$ & $C$ = $0{,}1$ & $C$ = \textcolor{dexpiRed}{$10$}\\
+DINOv2 [CLS;\,média] & LP & $C\in\{0{,}01, 0{,}1, 1, 10\}$ & $C$ = $1$ & $C$ = \textcolor{dexpiRed}{$10$}\\
+SSL4EO MoCo & LP & $C\in\{0{,}01, 0{,}1, 1, 10\}$ & $C$ = \textcolor{dexpiRed}{$0{,}01$} & --\\
+\bottomrule\end{tabular}}
+\par\vspace{3pt}{\tiny FT: lote 64; lr do backbone = 0,1 $\times$ lr da cabeça (1,0 na ResNet-18); SGD com momento (ResNet) ou AdamW (ViT), cosseno.}

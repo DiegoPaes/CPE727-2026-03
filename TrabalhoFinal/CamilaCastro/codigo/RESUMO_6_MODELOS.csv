@@ -1,0 +1,7 @@
+﻿modelo,seed_teste_original,f1_teste_original_pct,seed_cinco_blocos,f1_medio_blocos_pct,desvio_padrao_blocos_pp,observacao
+Regressão logística,42,96.6,42,96.600985,0.271568,
+BiLSTM,42,91.42,44,91.962608,0.667035,"BiLSTM: seed original 42, cinco blocos seed 44"
+BERTimbau Base,42,95.08,42,95.077417,0.44152,
+NorBERTo Base longo,42,96.64,42,96.642746,0.540832,
+NorBERTo Base 128,42,96.34,42,96.344088,0.553294,
+BERTimbau hierárquico,42,96.3,42,96.301718,0.45873,
