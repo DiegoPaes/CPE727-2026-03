@@ -1,6 +1,6 @@
 <div align="center">
 
-# 🐳 Código do artigo — Classificação binária de lesões de pele
+# 🐳 Código — Classificação binária de lesões de pele
 
 **Comparação de LeNet-5, CNN, ResNet50, ViT-B/16 e ViT-B/32 no dataset HAM10000, reprodutível em um contêiner Docker com GPU**
 
