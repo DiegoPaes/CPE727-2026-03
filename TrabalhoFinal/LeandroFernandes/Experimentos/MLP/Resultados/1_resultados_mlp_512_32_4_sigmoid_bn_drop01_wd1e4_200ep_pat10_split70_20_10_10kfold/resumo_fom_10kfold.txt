@@ -1,0 +1,25 @@
+Tempo total (10 folds): 8681.02s (02:24:41)
+Modelo: CompactRegSigmoidMLP (512 > 32 > 4) | Parâmetros: 16,612
+Ativações: Sigmoid (oculta) + Sigmoid (saída) | Perda: BCELoss (one-hot)
+Entrada: Vetor LOFAR 1D (512 bins) | Total de amostras: 182090
+Protocolo: 10-Fold Estratificado Global (70% treino / 20% validação / 10% teste por fold, seed=42)
+Épocas máx./fold: 200 | Patience: 10 | Melhor época média: 84.2 ± 12.5 | Épocas exec. média: 94.2 ± 12.5
+Hiperparâmetros: Adam(lr=0.0005, wd=0.0001), batch=32
+Regularizações: StandardScaler=True, BatchNorm1d(32), Dropout=0.1, WeightDecay=0.0001, EarlyStopping(pat=10)
+Melhor checkpoint salvo para deploy: Fold 02 (Val Loss: 0.389267)
+Pesos do melhor fold (.pth): pesos_1.pth (32, 512) | pesos_2.pth (4, 32)
+Pesos do melhor fold (.npy, float32): pesos_1.npy (512, 32) | pesos_2.npy (32, 4)
+------------------------------------------------------------------------
+Treino ACC (melhor época) (%):    60.54 ± 0.16
+Validação ACC (melhor época) (%): 63.05 ± 0.30
+Teste ACC (%):                    62.99 ± 0.51
+Teste SP  (%):                    62.80 ± 0.51
+Teste F1  (%):                    62.83 ± 0.52
+------------------------------------------------------------------------
+Matriz de Confusão Consolidada (Média ± DP % por Classe Real):
+Real \ Pred |         A         |         B         |         C         |         D        
+-------------------------------------------------------------------------------------------
+     A      |   58.70 ±  2.31%  |   13.56 ±  1.11%  |   14.24 ±  1.31%  |   13.50 ±  1.18% 
+     B      |   13.01 ±  0.95%  |   62.47 ±  1.52%  |   11.90 ±  1.01%  |   12.62 ±  0.84% 
+     C      |   10.40 ±  1.17%  |    9.54 ±  0.94%  |   71.30 ±  2.07%  |    8.76 ±  1.06% 
+     D      |   13.06 ±  1.28%  |   12.99 ±  0.80%  |   14.81 ±  1.32%  |   59.15 ±  1.45% 

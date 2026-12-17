@@ -1,0 +1,23 @@
+Tempo total (10 folds): 48235.23s (13:23:55)
+Modelo: CompactLofarCNN (16 -> 32 -> 64 + GAP -> 4) | Parâmetros: 23,668
+Entrada: Lofargrama 2D (1 x 512 x 8) | Stride: 8
+Total de lofargramas: 22731
+Protocolo: 10-Fold Estratificado Global (70% treino / 20% validação / 10% teste por fold, seed=42)
+Épocas máx./fold: 200 | Patience: 10 | Melhor época média: 70.2 ± 10.6 | Épocas exec. média: 80.2 ± 10.6
+Hiperparâmetros: Adam(lr=0.0005, wd=0.001), batch=32
+Regularizações: PadronizaçãoFreq=True, BatchNorm2d, Dropout2d=0.15/0.2, GAP, DropoutFC=0.3, EarlyStopping(pat=10)
+Melhor checkpoint salvo para deploy: Fold 02 (Val Loss: 0.607199)
+------------------------------------------------------------------------
+Treino ACC (melhor época) (%):    74.88 ± 1.07
+Validação ACC (melhor época) (%): 75.35 ± 1.02
+Teste ACC (%):                    75.41 ± 1.03
+Teste SP  (%):                    75.33 ± 1.04
+Teste F1  (%):                    75.41 ± 1.02
+------------------------------------------------------------------------
+Matriz de Confusão Consolidada (Média ± DP % por Classe Real):
+Real \ Pred |         A         |         B         |         C         |         D        
+-------------------------------------------------------------------------------------------
+     A      |   75.25 ±  2.52%  |    8.86 ±  1.10%  |   10.61 ±  1.71%  |    5.28 ±  1.01% 
+     B      |    6.06 ±  0.80%  |   76.06 ±  1.65%  |    9.50 ±  1.73%  |    8.37 ±  1.08% 
+     C      |    6.24 ±  2.51%  |    8.50 ±  1.88%  |   77.44 ±  4.98%  |    7.83 ±  2.27% 
+     D      |    5.49 ±  0.70%  |   11.37 ±  2.31%  |   10.41 ±  1.45%  |   72.73 ±  2.80% 
