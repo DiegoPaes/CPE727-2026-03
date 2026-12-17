@@ -11,9 +11,9 @@ scikit-learn==1.9.1
 scikit-posthocs==0.17.0
 matplotlib==3.11.2
 pycairo==1.29.1
-# Sem versão no pip freeze (instalados pelo conda): ver o comando de fixação no LEIAME.txt
-mplcairo
-pandas
-statsmodels
-tqdm
-pillow
+# Versões de Tabela X e XI do artigo (pacotes instalados pelo conda, ausentes do pip freeze)
+mplcairo==0.6.1
+pandas==3.0.5
+statsmodels==0.14.6
+tqdm==4.70.0
+pillow==12.3.0
