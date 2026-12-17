@@ -1,0 +1,23 @@
+Tempo total (10 folds): 2188.44s (00:36:28)
+Modelo: CompactMFCCCNNNoReg (16 -> 32 -> 64 + GAP -> 4) | Parâmetros: 23,556
+Entrada: Patch MFCC 2D (1 x 32 x 8) | Stride: 8
+Total de patches MFCC: 22731
+Protocolo: 10-Fold Estratificado Global (70% treino / 20% validação / 10% teste por fold, seed=42)
+Épocas máx./fold: 200 | Patience: 10 | Melhor época média: 34.8 ± 4.2 | Épocas exec. média: 44.8 ± 4.2
+Hiperparâmetros: Adam(lr=0.0005, wd=0.0), batch=32
+Regularizações: Nenhuma (sem BatchNorm2d, sem Dropout2d, sem DropoutFC, weight_decay=0.0) | PadronizaçãoCoef=True
+Melhor checkpoint salvo para deploy: Fold 06 (Val Loss: 0.121639)
+------------------------------------------------------------------------
+Treino ACC (melhor época) (%):    98.05 ± 0.53
+Validação ACC (melhor época) (%): 94.80 ± 0.60
+Teste ACC (%):                    94.81 ± 0.59
+Teste SP  (%):                    94.78 ± 0.59
+Teste F1  (%):                    94.79 ± 0.59
+------------------------------------------------------------------------
+Matriz de Confusão Consolidada (Média ± DP % por Classe Real):
+Real \ Pred |         A         |         B         |         C         |         D        
+-------------------------------------------------------------------------------------------
+     A      |   94.15 ±  2.21%  |    3.53 ±  1.56%  |    1.00 ±  0.39%  |    1.32 ±  0.68% 
+     B      |    3.23 ±  1.08%  |   94.13 ±  1.78%  |    0.73 ±  0.45%  |    1.91 ±  0.83% 
+     C      |    1.03 ±  0.43%  |    0.53 ±  0.20%  |   96.87 ±  0.88%  |    1.57 ±  0.65% 
+     D      |    1.79 ±  0.98%  |    2.38 ±  0.67%  |    1.81 ±  1.07%  |   94.01 ±  2.02% 

@@ -1,0 +1,6 @@
+Tempo de treino: 7394.48s
+Modo de treino: todos_arquivos
+Épocas executadas: 100/100 | Melhor época: 91
+Melhor Val MSE: 0.816282
+NOISE_STD: 0.2 | CAE_LAMBDA: 0.0001
+WEIGHT_DECAY: 0.0001 | DROPOUT_ENC: 0.0

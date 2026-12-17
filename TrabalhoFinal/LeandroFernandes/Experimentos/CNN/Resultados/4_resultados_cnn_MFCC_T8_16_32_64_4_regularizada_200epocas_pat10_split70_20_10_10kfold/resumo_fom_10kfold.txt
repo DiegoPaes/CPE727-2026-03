@@ -1,0 +1,21 @@
+Tempo total (10 folds): 5056.24s
+Modelo: CompactMFCCCNN (16 -> 32 -> 64 + GAP -> 4) | Parâmetros: 23,668
+Entrada: Patch MFCC 2D (1 x 32 x 8) | Stride: 8 | Total patches: 22731
+Divisão: 10-Fold Estratificado Global (70% treino / 20% validação / 10% teste por fold, seed=42)
+Épocas máx./fold: 200 | Early Stopping patience=10
+Hiperparâmetros: Adam(lr=0.0005, wd=0.001), batch=32
+Regularizações: PadronizaçãoCoef=True, BatchNorm2d, Dropout2d=0.1/0.15, GAP, DropoutFC=0.25
+------------------------------------------------------------
+Treino ACC (melhor época) (%):    94.24 ± 0.32
+Validação ACC (melhor época) (%): 94.89 ± 0.24
+Teste ACC (%):                    94.79 ± 0.65
+Teste SP  (%):                    94.76 ± 0.66
+Teste F1  (%):                    94.78 ± 0.65
+------------------------------------------------------------
+Matriz de Confusão Resumo - Média ± Desvio Padrão (%):
+Real\Pred |         A         |         B         |         C         |         D        
+-----------------------------------------------------------------------------------------
+    A     |   93.99 ±  1.17%  |    3.36 ±  0.93%  |    1.44 ±  0.92%  |    1.21 ±  0.30% 
+    B     |    3.35 ±  0.83%  |   93.92 ±  1.30%  |    0.78 ±  0.47%  |    1.95 ±  1.01% 
+    C     |    0.92 ±  0.50%  |    0.65 ±  0.29%  |   97.01 ±  0.79%  |    1.42 ±  0.71% 
+    D     |    1.83 ±  0.88%  |    2.82 ±  0.83%  |    1.19 ±  0.52%  |   94.16 ±  1.94% 

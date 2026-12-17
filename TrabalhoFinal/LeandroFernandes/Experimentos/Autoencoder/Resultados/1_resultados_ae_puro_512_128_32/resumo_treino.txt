@@ -1,0 +1,21 @@
+================ RESUMO AUTOENCODER PURO ================
+Arquitetura: 512 -> 128 -> h=32 (linear) -> 128 -> 512
+Normalização: Nenhuma | DAE: Não | CAE: Não | Weight Decay: 0.0
+Modo de treino: todos_arquivos
+Tempo de treino: 435.38s
+Épocas executadas: 100/100 | Melhor época: 98
+---------------------------------------------------------
+[Proposta 1 - Fidelidade de Reconstrução na Validação]
+  MSE   : 0.017740
+  RMSE  : 0.133193
+  MAE   : 0.104398
+  R²    : 0.2231 (22.31% da variância explicada)
+  SNR   : 1.97 dB
+---------------------------------------------------------
+[Proposta 2 - Armazenamento em Disco (40 arquivos CSV)]
+  LOFAR original (512 bins) : 1457.30 MB
+  AE_h (32 dims)            : 66.52 MB
+  Decoder (.pth fixo)       : 0.271 MB (277.2 KB)
+  Total comprimido (h + dec): 66.79 MB
+  Redução efetiva em disco  : 95.42% (razão 21.82x)
+=========================================================

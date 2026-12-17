@@ -1,0 +1,23 @@
+Tempo total (10 folds): 4871.12s (01:21:11)
+Modelo: DeepRegMLP (512 > 128 > 32 > 4) | Parâmetros: 70,244
+Ativações: ReLU (ocultas) + Logits (saída) | Perda: CrossEntropyLoss
+Entrada: Vetor LOFAR 1D (512 bins) | Total de amostras: 182090
+Protocolo: 10-Fold Estratificado Global (70% treino / 20% validação / 10% teste por fold, seed=42)
+Épocas máx./fold: 200 | Patience: 10 | Melhor época média: 24.9 ± 2.3 | Épocas exec. média: 34.9 ± 2.3
+Hiperparâmetros: Adam(lr=0.0001, wd=0.001), batch=32
+Regularizações: StandardScaler=True, BatchNorm1d(128/32), Dropout=0.2/0.1, WeightDecay=0.001, EarlyStopping(pat=10)
+Melhor checkpoint salvo para deploy: Fold 02 (Val Loss: 0.828604)
+------------------------------------------------------------------------
+Treino ACC (melhor época) (%):    68.08 ± 0.32
+Validação ACC (melhor época) (%): 65.67 ± 0.29
+Teste ACC (%):                    65.72 ± 0.38
+Teste SP  (%):                    65.60 ± 0.37
+Teste F1  (%):                    65.62 ± 0.38
+------------------------------------------------------------------------
+Matriz de Confusão Consolidada (Média ± DP % por Classe Real):
+Real \ Pred |         A         |         B         |         C         |         D        
+-------------------------------------------------------------------------------------------
+     A      |   62.41 ±  1.34%  |   12.39 ±  0.56%  |   13.10 ±  1.11%  |   12.10 ±  1.17% 
+     B      |   11.69 ±  0.79%  |   64.77 ±  1.55%  |   11.10 ±  1.01%  |   12.44 ±  1.15% 
+     C      |    9.25 ±  0.78%  |    9.03 ±  1.08%  |   72.17 ±  1.47%  |    9.55 ±  0.98% 
+     D      |   11.46 ±  0.95%  |   12.45 ±  0.92%  |   12.81 ±  1.34%  |   63.28 ±  1.91% 
