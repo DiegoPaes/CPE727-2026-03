@@ -1,0 +1,4 @@
+modelo,representacao,entrada,limite_entrada,vocabulario,epocas,batch_size,learning_rate,configuracao
+TF-IDF + Regressao Logistica,TF-IDF,Titulo + corpo completo,Sem truncamento,30000 atributos,Nao aplicavel,Nao aplicavel,Nao especificado,"ngram=(1,2); min_df=2; C=4; solver=lbfgs"
+BERTimbau Base,WordPiece,Titulo + corpo,128 tokens,Tokenizador pre-treinado,1,2,2e-5,neuralmind/bert-base-portuguese-cased; AdamW
+BiLSTM,Palavras,Titulo + corpo,100 palavras,20002 indices (PAD e UNK incluidos),2,64,1e-3,embedding=128; hidden=64; bidirectional; dropout=0.3

@@ -1,0 +1,5 @@
+modelo,estrategia,accuracy_validacao,f1_macro_validacao
+BiLSTM,100 primeiras palavras,0.9198,0.9208
+BiLSTM,Texto completo - novo treinamento,0.8848,0.8852
+BERTimbau Base,128 primeiros tokens,0.9538,0.9543
+BERTimbau Base,Texto completo - blocos de 126 tokens e media,0.9485,0.949

@@ -1,0 +1,82 @@
+{
+  "experimento": "norberto-128",
+  "fingerprint": "b07a8abfd306fc791a1a96346433aa0cac7ee5e87369cc21656938c3fa4bcf7d",
+  "data_utc": "2026-12-12T22:01:22.331046+00:00",
+  "avaliacao": "teste final, uma vez; sem reajustes posteriores",
+  "numero_noticias": 11971,
+  "acc_teste": 0.9629103667195723,
+  "f1_macro_teste": 0.9634447686639505,
+  "relatorio_classificacao_teste": {
+    "poder": {
+      "precision": 0.9384885764499121,
+      "recall": 0.9706149651620721,
+      "f1-score": 0.9542814594192107,
+      "support": 3301.0
+    },
+    "mercado": {
+      "precision": 0.9645225464190982,
+      "recall": 0.9258434118395926,
+      "f1-score": 0.9447872685936992,
+      "support": 3142.0
+    },
+    "esporte": {
+      "precision": 0.994213750850919,
+      "recall": 0.9871578235890504,
+      "f1-score": 0.9906732236730541,
+      "support": 2959.0
+    },
+    "mundo": {
+      "precision": 0.9577410679984633,
+      "recall": 0.97041650447645,
+      "f1-score": 0.9640371229698376,
+      "support": 2569.0
+    },
+    "accuracy": 0.9629103667195723,
+    "macro avg": {
+      "precision": 0.9637414854295981,
+      "recall": 0.9635081762667913,
+      "f1-score": 0.9634447686639505,
+      "support": 11971.0
+    },
+    "weighted avg": {
+      "precision": 0.9632274600422593,
+      "recall": 0.9629103667195723,
+      "f1-score": 0.96287846739807,
+      "support": 11971.0
+    }
+  },
+  "matriz_confusao_teste": [
+    [
+      3204,
+      60,
+      5,
+      32
+    ],
+    [
+      172,
+      2909,
+      2,
+      59
+    ],
+    [
+      15,
+      4,
+      2921,
+      19
+    ],
+    [
+      23,
+      43,
+      10,
+      2493
+    ]
+  ],
+  "ordem_categorias": [
+    "poder",
+    "mercado",
+    "esporte",
+    "mundo"
+  ],
+  "tempo_teste_segundos": 89.69340879598167,
+  "pico_gpu_gb": 0.746863842010498
+}

@@ -1,0 +1,113 @@
+{
+  "experimento": "bertimbau-hierarquico",
+  "data_utc": "2026-12-12T21:45:05.776410+00:00",
+  "accuracy_validacao": 0.9636621836103918,
+  "f1_macro_validacao": 0.9644480311639865,
+  "relatorio_classificacao_validacao": {
+    "poder": {
+      "precision": 0.935285505124451,
+      "recall": 0.9675855801272342,
+      "f1-score": 0.9511614055985705,
+      "support": 3301.0
+    },
+    "mercado": {
+      "precision": 0.9688337801608579,
+      "recall": 0.9201145767027371,
+      "f1-score": 0.9438459027097617,
+      "support": 3142.0
+    },
+    "esporte": {
+      "precision": 0.9869565217391304,
+      "recall": 0.9972963839134843,
+      "f1-score": 0.9920995125231131,
+      "support": 2959.0
+    },
+    "mundo": {
+      "precision": 0.9682416731216111,
+      "recall": 0.9731413001167769,
+      "f1-score": 0.9706853038245001,
+      "support": 2569.0
+    },
+    "accuracy": 0.9636621836103918,
+    "macro avg": {
+      "precision": 0.9648293700365126,
+      "recall": 0.9645344602150581,
+      "f1-score": 0.9644480311639865,
+      "support": 11971.0
+    },
+    "weighted avg": {
+      "precision": 0.9639353768070115,
+      "recall": 0.9636621836103918,
+      "f1-score": 0.9635502989955714,
+      "support": 11971.0
+    }
+  },
+  "matriz_confusao_validacao": [
+    [
+      3194,
+      61,
+      19,
+      27
+    ],
+    [
+      193,
+      2891,
+      6,
+      52
+    ],
+    [
+      2,
+      3,
+      2951,
+      3
+    ],
+    [
+      26,
+      29,
+      14,
+      2500
+    ]
+  ],
+  "ordem_categorias": [
+    "poder",
+    "mercado",
+    "esporte",
+    "mundo"
+  ],
+  "num_treino": 55864,
+  "num_validacao": 11971,
+  "num_teste_reservado": 11971,
+  "teste_avaliado": false,
+  "loss_media_treino": 0.13984169735672197,
+  "tempo_treino_segundos": 1150.4230673880083,
+  "tempo_validacao_segundos": 52.93144306098111,
+  "pico_memoria_gpu_gb": 2.4534835815429688,
+  "versao_torch": "2.6.0+cu124",
+  "versao_transformers": "4.51.3",
+  "configuracao": {
+    "id": "bertimbau-hierarquico",
+    "dataset": "emdemor/news-of-the-brazilian-newspaper",
+    "fingerprint": "b07a8abfd306fc791a1a96346433aa0cac7ee5e87369cc21656938c3fa4bcf7d",
+    "seed": 42,
+    "categorias": [
+      "poder",
+      "mercado",
+      "esporte",
+      "mundo"
+    ],
+    "modelo_base": "neuralmind/bert-base-portuguese-cased",
+    "arquitetura": "BERTimbau + media CLS dos blocos",
+    "hierarquico": true,
+    "blocos_bertimbau": 510,
+    "microbatch_blocos": 4,
+    "max_length": null,
+    "truncation": false,
+    "epochs": 1,
+    "batch_size": 2,
+    "learning_rate": 2e-05,
+    "mixed_precision": "bf16 autocast",
+    "train_size": 55864,
+    "validation_size": 11971,
+    "test_evaluated": false
+  }
+}

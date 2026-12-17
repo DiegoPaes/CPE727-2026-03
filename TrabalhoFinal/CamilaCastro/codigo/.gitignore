@@ -1,0 +1,25 @@
+# Ambiente e arquivos de trabalho
+.venv/
+venv/
+__pycache__/
+.ipynb_checkpoints/
+.pytest_cache/
+.env
+.env.*
+*.log
+*.pid
+*.bak
+# Pesos e dados de grande porte
+*.pt
+*.pth
+*.ckpt
+*.safetensors
+*.bin
+*.parquet
+*.arrow
+*.sqlite
+*.npz
+*.zip
+# Dados internos/sensíveis não devem ser publicados
+secrets.json
+credentials.json

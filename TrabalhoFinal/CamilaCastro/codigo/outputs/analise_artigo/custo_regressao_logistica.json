@@ -1,0 +1,11 @@
+{
+  "modelo": "TF-IDF + Regress\u00e3o Log\u00edstica",
+  "tfidf_fit_transform_s": 50.2206591659924,
+  "classificador_fit_s": 14.691223438014276,
+  "treinamento_total_s": 64.91188260400668,
+  "tfidf_transform_teste_s": 6.998936154996045,
+  "inferencia_teste_s": 0.01504960295278579,
+  "pipeline_teste_s": 7.013985757948831,
+  "f1_macro_teste": 0.9660080935445507,
+  "matriz_treino_mb": 216.52209854125977
+}

@@ -1,0 +1,2 @@
+particao,modelo_a,modelo_b,delta_f1_macro_pontos_percentuais,ic_bootstrap_95_inferior_pp,ic_bootstrap_95_superior_pp,bootstrap_amostras,semente_bootstrap
+teste,norberto-longo,regressao-logistica,0.0426378316637499,-0.2740564814058777,0.35068901222384513,1000,42
