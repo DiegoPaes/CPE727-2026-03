@@ -1,0 +1,576 @@
+\documentclass[conference,a4paper]{IEEEtran}
+
+% ==============================================================================
+% Pacotes
+% ==============================================================================
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[brazil]{babel}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{multirow}
+\usepackage{array}
+\usepackage[table]{xcolor}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,fit,backgrounds}
+\usepackage{cite}
+\usepackage{microtype}
+\usepackage{balance}
+\usepackage[hidelinks]{hyperref}
+
+% ==============================================================================
+% Localização de rótulos para Português (sem carregar caption/subcaption)
+% ==============================================================================
+\addto\captionsbrazil{%
+  \renewcommand{\abstractname}{Resumo}%
+  \renewcommand{\IEEEkeywordsname}{Palavras-chave}%
+  \renewcommand{\refname}{Referências}%
+  \renewcommand{\tablename}{Tabela}%
+  \renewcommand{\figurename}{Fig.}%
+}
+
+% ==============================================================================
+% Macros utilitárias
+% ==============================================================================
+\newcommand{\safegraphic}[2][width=\linewidth]{%
+  \IfFileExists{#2}{%
+    \includegraphics[#1]{#2}%
+  }{%
+    \fbox{\parbox{0.92\linewidth}{\centering\vspace{0.6em}%
+      \textbf{Figura indisponível:} \texttt{\detokenize{#2}}%
+    \vspace{0.6em}}}%
+  }%
+}
+
+\hypersetup{
+  pdftitle={Previsão de Eficiência Politrópica em Compressores Industriais Utilizando Redes Neurais Recorrentes e Híbridas com Validação Cruzada Temporal},
+  pdfauthor={João Pedro Alcantara Gomes},
+  pdfsubject={Séries Temporais Multivariadas, Deep Learning, GRU, CNN1D},
+  pdfkeywords={Séries Temporais Multivariadas, Deep Learning, GRU, CNN1D, Validação Cruzada Temporal, Compressores Industriais}
+}
+
+% ==============================================================================
+% Título e Autor
+% ==============================================================================
+\title{Previsão de Eficiência Politrópica em Compressores Industriais Utilizando Redes Neurais Recorrentes e Híbridas com Validação Cruzada Temporal}
+
+\author{%
+  \IEEEauthorblockN{João Pedro Alcantara Gomes}
+  \IEEEauthorblockA{%
+    Universidade Federal do Rio de Janeiro (UFRJ), Rio de Janeiro, Brasil\\
+    15 de dezembro de 2026%
+  }%
+}
+
+\begin{document}
+\shorthandoff{"}
+\pagestyle{plain}
+
+\maketitle
+\thispagestyle{plain}
+
+% ==============================================================================
+% Resumo e Abstract
+% ==============================================================================
+\begin{abstract}
+Este trabalho apresenta um estudo comparativo entre arquiteturas de \textit{Deep Learning} aplicadas à previsão de séries temporais multivariadas de um compressor industrial real. O problema consiste em prever o próximo valor (horizonte de $5\text{ min}$) da eficiência politrópica atual do primeiro estágio (\texttt{PH (CBM) 1st Stage ActCompr Poly Eff}) a partir de $12$ variáveis de sensores extraídas da plataforma Cognite Data Fusion ao longo de $182$ dias ($547.508$ registros em $30\text{ s}$), utilizando janelas deslizantes de $4\text{ horas}$ ($48$ passos em grade de $5\text{ min}$). Para garantir avaliação justa e livre de vazamento de dados (\textit{data leakage}), estruturou-se um pipeline estritamente causal com reamostragem física, reconstrução analítica do desvio de eficiência ausente, imputação por avanço limitado (\textit{forward-fill}), normalização ajustada exclusivamente no treino, validação cruzada temporal em $5$ \textit{folds} (\texttt{TimeSeriesSplit} com embargo) e partição cega de teste \textit{holdout} ($15\%$ finais, $7.764$ janelas). Quatro modelos foram comparados sob os mesmos hiperparâmetros de treinamento (\textit{Huber Loss}, \textit{AdamW}, \textit{Gradient Clipping} e \textit{ReduceLROnPlateau}): \textbf{MLP - Baseline}, \textbf{GRU - Padrão}, \textbf{GRU - Regularização} e o híbrido \textbf{CNN1D + GRU}. A \textbf{GRU - Padrão} obteve o melhor desempenho global tanto na validação cruzada ($\text{RMSE} = 0{,}4824 \pm 0{,}0773$, $\text{MAE} = 0{,}3479 \pm 0{,}0520$, $\text{MAPE} = 0{,}42 \pm 0{,}07\%$ e $R^2 = 0{,}7836 \pm 0{,}1431$) quanto no conjunto de teste ($\text{RMSE} = 0{,}4432$, $\text{MAE} = 0{,}3241$, $\text{MAPE} = 0{,}39\%$ e $R^2 = 0{,}7194$), superando o baseline \textit{feedforward} e evidenciando que regularização excessiva na \textbf{GRU - Regularização} induz \textit{underfitting}.
+\end{abstract}
+
+\begin{IEEEkeywords}
+Séries temporais multivariadas, \textit{Deep Learning}, redes neurais recorrentes, GRU, CNN1D, validação cruzada temporal, compressores industriais.
+\end{IEEEkeywords}
+
+% ==============================================================================
+% I. Introdução
+% ==============================================================================
+\section{Introdução}
+
+A modelagem preditiva de equipamentos críticos em plantas industriais tem se beneficiado expressivamente do avanço de técnicas de aprendizado profundo (\textit{Deep Learning}) aplicadas a séries temporais multivariadas oriundas de sensores reais. Em sistemas de óleo, gás e processamento contínuo, redes neurais recorrentes (RNNs) vêm sendo empregadas com sucesso para estimar condições operacionais e antecipar desvios de integridade, como demonstrado por Shaik~\cite{shaik2022} na estimação da condição de vida de gasodutos e por Qingfenf~\cite{qingfenf2023} na previsão de pressão anormal baseada em séries temporais multivariadas. Conforme consolidado por Goodfellow, Bengio e Courville~\cite{goodfellow2016}, arquiteturas recorrentes e convolucionais possuem vieses indutivos distintos que permitem capturar dependências sequenciais e padrões locais de forma mais eficiente que perceptrons multicamadas tradicionais.
+
+O foco deste trabalho reside na comparação controlada de arquiteturas de \textit{Deep Learning} em uma tarefa real de previsão de séries temporais industriais: estimar o próximo valor ($5\text{ minutos}$ à frente) da eficiência politrópica real de um compressor centrífugo de primeiro estágio (\texttt{PH (CBM) 1st Stage ActCompr Poly Eff}) utilizando $12$ grandezas monitoradas ao longo das últimas $4\text{ horas}$. Ao contrário de cenários sintéticos, séries coletadas em campo apresentam ruído de medição, lacunas temporais por falhas de telemetria, paradas operacionais e deriva de regime ao longo dos meses.
+
+Sob essa perspectiva, o principal desafio metodológico abordado consiste em assegurar uma avaliação justa e estritamente livre de vazamento de dados (\textit{data leakage}), respeitando rigorosamente a ordem cronológica em todas as etapas de pré-processamento, escalonamento e validação. Para isso, quatro modelos representativos foram implementados e avaliados em igualdade de condições:
+\begin{enumerate}
+  \item \textbf{MLP - Baseline}: arquitetura \textit{feedforward} densa que achata a janela temporal em um único vetor, servindo como referência sem memória sequencial;
+  \item \textbf{GRU - Padrão}: rede recorrente pura com duas camadas de unidades \textit{Gated Recurrent Unit} (GRU) e saída linear direta, sem regularização adicional;
+  \item \textbf{GRU - Regularização}: variação da mesma base GRU acrescida de \textit{dropout} na entrada e entre camadas, \texttt{LayerNorm}, camada intermediária \texttt{GELU} e penalização $L_2$ (\textit{weight decay});
+  \item \textbf{CNN1D + GRU}: arquitetura híbrida combinando convoluções 1D causais com \texttt{BatchNorm} e atalho residual para extração de padrões locais, acopladas a um \textit{backbone} GRU de duas camadas.
+\end{enumerate}
+
+O restante deste artigo está organizado da seguinte forma. A Seção~\ref{sec:dados} descreve a base de dados industrial e apresenta os achados da análise exploratória. A Seção~\ref{sec:metodologia} detalha o pipeline de pré-processamento anti-vazamento, a validação cruzada temporal, os hiperparâmetros e as métricas adotadas. A Seção~\ref{sec:modelos} especifica a arquitetura de cada modelo avaliado. A Seção~\ref{sec:resultados} apresenta e discute os resultados quantitativos e visuais obtidos em validação cruzada e teste cego. Por fim, a Seção~\ref{sec:conclusoes} sintetiza as conclusões e aponta direções para trabalhos futuros.
+
+% ==============================================================================
+% II. Base de Dados e Análise Exploratória
+% ==============================================================================
+\section{Base de Dados e Análise Exploratória}
+\label{sec:dados}
+
+Os dados utilizados foram extraídos da plataforma \textbf{Cognite Data Fusion} e correspondem a medições reais de sensores de monitoramento baseado em condição (CBM -- \textit{Condition-Based Monitoring}) do primeiro estágio de um compressor industrial. O conjunto bruto possui dimensões de $547.508 \times 12$ ($110{,}8\text{ MB}$), abrangendo o período contínuo de \texttt{2019-09-01 03:00:16} até \texttt{2020-03-01 02:59:52} ($182\text{ dias}$), com frequência nominal de amostragem de $1$ registro a cada $30\text{ segundos}$.
+
+As $12$ colunas organizam-se sistematicamente em quatro grandezas termodinâmicas e mecânicas principais --- Razão de Pressão, \textit{Head} Politrópico, Potência de Eixo e Eficiência Politrópica --- divididas em três categorias de leitura (\textit{Atual}, \textit{Esperado} e \textit{Desvio}), conforme sintetizado na Tabela~\ref{tab:dataset_cols}. A variável alvo de previsão é a eficiência politrópica atual (\texttt{act\_poly\_eff}, correspondente à tag \texttt{PH (CBM) 1st Stage ActCompr Poly Eff}, em~$\%$).
+
+\begin{table}[t]
+  \centering
+  \caption{Organização das 12 variáveis do conjunto de dados CBM.}
+  \label{tab:dataset_cols}
+  \resizebox{\linewidth}{!}{%
+  \begin{tabular}{llll}
+    \toprule
+    \textbf{Grandeza Física} & \textbf{Atual} & \textbf{Esperado} & \textbf{Desvio} \\
+    \midrule
+    Razão de Pressão        & \texttt{act\_press\_ratio} & \texttt{exp\_press\_ratio} & \texttt{press\_rat\_dev} \\
+    \textit{Head} Politrópico & \texttt{act\_poly\_head}   & \texttt{exp\_poly\_head}   & \texttt{poly\_head\_dev} \\
+    Potência de Eixo        & \texttt{act\_shaft\_power} & \texttt{exp\_shaft\_power} & \texttt{shaft\_pwr\_dev} \\
+    Eficiência Politrópica\textsuperscript{$\dagger$} & \textbf{\texttt{act\_poly\_eff}} (Alvo) & \texttt{exp\_poly\_eff} & \texttt{poly\_eff\_dev}\textsuperscript{*} \\
+    \bottomrule
+  \end{tabular}%
+  }
+  \vspace{0.3em}
+  \parbox{\linewidth}{\scriptsize\textsuperscript{$\dagger$}Tag alvo original: \texttt{PH (CBM) 1st Stage ActCompr Poly Eff}. \textsuperscript{*}A coluna \texttt{PH (CBM) 1st Stage Poly Eff Dev} (\texttt{poly\_eff\_dev\_raw}) foi reconstruída analiticamente a partir das colunas atual e esperada por estar $100\%$ ausente nos dados brutos.}
+\end{table}
+
+\subsection{Comportamento Temporal e Valores Ausentes}
+
+A Fig.~\ref{fig:eda_serie} exibe a evolução da eficiência politrópica atual ao longo dos $182$ dias analisados, destacando a média horária, a tendência diária e três paradas operacionais identificadas na série. Observam-se regimes operacionais distintos e variações suaves intercaladas por quedas bruscas de eficiência.
+
+\begin{figure}[t]
+  \centering
+  \safegraphic[width=\linewidth]{../results/eda/series_temporais/serie_act_poly_eff.pdf}
+  \caption{Série temporal dos valores atuais de eficiência politrópica real ($\%$) entre setembro de 2019 e março de 2020.}
+  \label{fig:eda_serie}
+\end{figure}
+
+O diagnóstico de valores ausentes nos dados brutos (Fig.~\ref{fig:eda_missing}) revelou dois fenômenos fundamentais para o pré-processamento: (i) $11$ das $12$ séries apresentam $\approx 5{,}24\%$ de valores ausentes decorrentes de desalinhamento temporal (\textit{split-row} de $2\text{ s}$) entre sensores; e (ii) a coluna bruta \texttt{poly\_eff\_dev\_raw} (\texttt{PH (CBM) 1st Stage Poly Eff Dev}) encontra-se $100\%$ vazia ao longo de toda a coleta. Por essa razão, o desvio de eficiência foi reconstruído a partir da diferença entre os valores atual e esperado de eficiência politrópica, enquanto as demais lacunas curtas passaram a ser preenchidas estritamente pelos valores anteriores (\textit{forward-fill}).
+
+\begin{figure}[t]
+  \centering
+  \safegraphic[width=0.95\linewidth]{../results/eda/02_percentual_valores_ausentes.pdf}
+  \caption{Percentual de valores ausentes por variável nos dados brutos, evidenciando o padrão \textit{split-row} ($\approx 5{,}24\%$) e a ausência integral de \texttt{poly\_eff\_dev\_raw}.}
+  \label{fig:eda_missing}
+\end{figure}
+
+\subsection{Correlação, Distribuição e Autocorrelação}
+
+A matriz de correlação linear de Pearson em operação normal (Fig.~\ref{fig:eda_corr}) confirma forte acoplamento físico entre a variável alvo \texttt{act\_poly\_eff} e os demais sensores, em especial \texttt{poly\_eff\_dev} ($r = 0{,}88$), \texttt{act\_poly\_head} ($r = 0{,}85$) e \texttt{act\_press\_ratio} ($r = 0{,}84$), além de correlações negativas moderadas com \texttt{exp\_poly\_eff} ($r = -0{,}29$) e \texttt{exp\_shaft\_power} ($r = -0{,}50$). Esses relacionamentos justificam a formulação multivariada adotada.
+
+\begin{figure}[t]
+  \centering
+  \safegraphic[width=0.95\linewidth]{../results/eda/24_matriz_correlacao_pearson.pdf}
+  \caption{Matriz de correlação linear de Pearson entre os 12 sensores CBM em operação normal.}
+  \label{fig:eda_corr}
+\end{figure}
+
+Quanto ao comportamento estatístico marginal, a distribuição de \texttt{act\_poly\_eff} (Fig.~\ref{fig:eda_dist}) apresenta perfil unimodal aproximadamente simétrico centrado em torno de $83{,}5\%$, com dispersão concentrada entre $80\%$ e $87\%$ e raros valores na cauda inferior próximos a $74\%$. Por fim, a função de autocorrelação (ACF) da coluna alvo até $7\text{ dias}$ (Fig.~\ref{fig:eda_acf}) exibe decaimento lento e persistente --- mantendo autocorrelação superior a $0{,}8$ nas primeiras horas e acima de $0{,}3$ mesmo após $168\text{ horas}$ ---, indicando elevada inércia temporal e validando o uso de arquiteturas sequenciais sobre janelas de $4\text{ horas}$.
+
+\begin{figure}[t]
+  \centering
+  \safegraphic[width=0.95\linewidth]{../results/eda/09_distribuicao_act_poly_eff.pdf}
+  \caption{Distribuição empírica dos valores da coluna alvo \texttt{act\_poly\_eff} ($\%$).}
+  \label{fig:eda_dist}
+\end{figure}
+
+\begin{figure}[t]
+  \centering
+  \safegraphic[width=0.95\linewidth]{../results/eda/20_autocorrelacao_acf_act_poly_eff.pdf}
+  \caption{Função de autocorrelação (ACF) da eficiência politrópica atual até a defasagem de 7 dias ($168\text{ horas}$).}
+  \label{fig:eda_acf}
+\end{figure}
+
+% ==============================================================================
+% III. Metodologia e Pipeline de Treinamento
+% ==============================================================================
+\section{Metodologia e Pipeline de Treinamento}
+\label{sec:metodologia}
+
+O pipeline experimental foi projetado para eliminar qualquer forma de contaminação estatística entre passado e futuro, separando etapas globais puramente causais das transformações dependentes da distribuição dos dados, as quais ocorrem isoladamente dentro de cada \textit{fold}. A Fig.~\ref{fig:pipeline_tikz} ilustra o fluxo completo em sete blocos.
+
+\begin{figure*}[t]
+  \centering
+  \resizebox{0.96\textwidth}{!}{%
+  \begin{tikzpicture}[
+    font=\sffamily,
+    node distance=0.65cm and 0.65cm,
+    box/.style={
+      rectangle, rounded corners=4pt, draw=#1!75!black, fill=#1!10,
+      line width=0.9pt, align=center, minimum width=3.3cm, minimum height=1.35cm,
+      inner sep=5pt, font=\sffamily\footnotesize
+    },
+    arrow/.style={-{Stealth[length=2.4mm]}, line width=0.95pt, draw=black!75},
+    foldbox/.style={
+      rectangle, rounded corners=6pt, dashed, draw=teal!70!black,
+      fill=teal!4, line width=0.9pt, inner sep=10pt
+    }
+  ]
+    % Linha 1: Etapas globais causais (antes do split)
+    \node[box=blue] (raw) {%
+      \textbf{1. Dados Brutos}\\[2pt]
+      \scriptsize \texttt{compressor.csv}\\
+      \scriptsize $547\text{k}$ linhas $\cdot$ $12$ tags CBM
+    };
+
+    \node[box=blue, right=of raw] (clean) {%
+      \textbf{2. Reamostragem \& Filtro}\\[2pt]
+      \scriptsize Grade causal de \texttt{5 min}\\
+      \scriptsize Filtro físico + reconstr. desvio
+    };
+
+    \node[box=orange, right=of clean] (split) {%
+      \textbf{3. Divisão Cronológica}\\[2pt]
+      \scriptsize \texttt{TimeSeriesSplit} (5 Folds)\\
+      \scriptsize + Embargo + Teste Holdout ($15\%$)
+    };
+
+    % Linha 2: Etapas isoladas por fold (Zero Data Leakage)
+    \node[box=teal, below=1.45cm of raw, xshift=-1.3cm] (prep) {%
+      \textbf{4. Imputação \& Escala}\\[2pt]
+      \scriptsize \texttt{ffill} ($\le 15\text{ min}$) por split\\
+      \scriptsize \texttt{StandardScaler} só no treino
+    };
+
+    \node[box=teal, right=of prep] (win) {%
+      \textbf{5. Janelas Deslizantes}\\[2pt]
+      \scriptsize \texttt{lookback=48} ($4\text{h}$) $\to$ \texttt{h=1}\\
+      \scriptsize Descarte de janelas c/ \texttt{NaN}
+    };
+
+    \node[box=purple, right=of win] (train) {%
+      \textbf{6. Treino (4 Modelos)}\\[2pt]
+      \scriptsize MLP, GRU, GRU Reg., CNN+GRU\\
+      \scriptsize Huber, AdamW, Clip, LR Sched.
+    };
+
+    \node[box=green!65!black, right=of train] (eval) {%
+      \textbf{7. Avaliação Física}\\[2pt]
+      \scriptsize \textit{Inverse Transform} (\%)\\
+      \scriptsize RMSE, MAE, MAPE, $R^2$ + PDF/CSV
+    };
+
+    \begin{scope}[on background layer]
+      \node[foldbox, fit=(prep) (win) (train) (eval),
+            label={[font=\sffamily\scriptsize\bfseries, text=teal!70!black]above:\;Executado Isoladamente por Fold ($k = 1 \dots 5$) -- Zero Data Leakage\;}] (cvgroup) {};
+    \end{scope}
+
+    \draw[arrow] (raw) -- (clean);
+    \draw[arrow] (clean) -- (split);
+    \draw[arrow] (split.south) -- ++(0,-0.42) -| (prep.north);
+    \draw[arrow] (prep) -- (win);
+    \draw[arrow] (win) -- (train);
+    \draw[arrow] (train) -- (eval);
+  \end{tikzpicture}%
+  }
+  \caption{Diagrama de blocos do pipeline de treinamento anti-vazamento em sete etapas, destacando o isolamento completo das etapas 4 a 7 em cada \textit{fold} de validação cruzada.}
+  \label{fig:pipeline_tikz}
+\end{figure*}
+
+\subsection{Pré-processamento Causal e Validação Cruzada Temporal}
+
+Na etapa inicial, as leituras de $30\text{ s}$ são agregadas em uma grade causal uniforme de $5\text{ minutos}$, reduzindo o ruído de alta frequência e alinhando as defasagens de \textit{split-row}. Em seguida, aplicam-se filtros físicos operacionais e a reconstrução analítica do desvio de eficiência.
+
+Os últimos $15\%$ da série são segregados desde o início como conjunto cego de \textbf{Teste Holdout} ($7.764$ janelas), garantindo que nenhum ajuste de arquitetura ou hiperparâmetro observe o período final. Os $85\%$ iniciais alimentam a validação cruzada temporal via \texttt{TimeSeriesSplit} com $K=5$ \textit{folds} expansivos e barreira de embargo temporal entre treino e validação (Fig.~\ref{fig:ts_split}). Dentro de cada partição isoladamente, valores ausentes residuais são preenchidos por \textit{forward-fill} limitado a no máximo $15\text{ min}$ ($3$ passos de $5\text{ min}$), e um objeto \texttt{StandardScaler} é ajustado \emph{exclusivamente} sobre o conjunto de treino antes de transformar validação e teste.
+
+As amostras normalizadas são então estruturadas em janelas deslizantes de entrada $\mathbf{X}_t \in \mathbb{R}^{48 \times 12}$ (histórico de $4\text{ horas}$) para predição de um passo à frente $y_{t+1} \in \mathbb{R}$ ($5\text{ minutos}$ à frente). Qualquer janela contendo valores ausentes remanescentes após o limite causal de imputação é descartada para não injetar artefatos artificiais. Nos cinco \textit{folds}, o conjunto de treino cresce progressivamente de $6.941$ (\textit{Fold} 1) a $36.415$ janelas (\textit{Fold} 5), enquanto a validação mantém $\approx 7.259$ a $7.377$ janelas por \textit{fold}.
+
+\begin{figure}[t]
+  \centering
+  \safegraphic[width=\linewidth]{../results/ai_bs64_ep100_pat15/timeseries_split_diagram.pdf}
+  \caption{Esquema de validação cruzada temporal (\texttt{TimeSeriesSplit} em 5 \textit{folds} expansivos) associado ao conjunto cego de Teste Holdout.}
+  \label{fig:ts_split}
+\end{figure}
+
+\subsection{Configuração de Otimização, Hiperparâmetros e Hardware}
+
+Todos os experimentos foram executados em uma GPU \textbf{NVIDIA GeForce RTX 3070 Ti} (CUDA) utilizando PyTorch~2.15 em Python~3.12. Os modelos compartilharam integralmente o protocolo de treinamento resumido na Tabela~\ref{tab:hyperparams}, minimizando a função de perda \textit{Huber} ($\delta = 1{,}0$):
+\begin{equation}
+  \mathcal{L}_{\delta}(e) =
+  \begin{cases}
+    \frac{1}{2} e^2, & \text{se } |e| \le \delta, \\
+    \delta \left(|e| - \frac{1}{2}\delta\right), & \text{caso contrário},
+  \end{cases}
+\end{equation}
+em que $e = \hat{y}_{\text{norm}} - y_{\text{norm}}$ representa o resíduo na escala normalizada. A perda \textit{Huber} combina estabilidade quadrática perto da origem com robustez linear a \textit{outliers} operacionais. Aplicou-se ainda o otimizador \textit{AdamW} ($\text{lr} = 10^{-3}$), recorte de gradientes (\textit{Gradient Clipping}) na norma $L_2 \le 1{,}0$, agendador \texttt{ReduceLROnPlateau} ($\text{fator}=0{,}5$, paciência de $3$ épocas) e parada antecipada (\textit{Early Stopping}) com paciência de $15$ épocas e tolerância mínima de $10^{-5}$. A reprodutibilidade foi fixada pela semente base $42$ (incrementada por \textit{fold} como $42 + k - 1$).
+
+\begin{table}[t]
+  \centering
+  \caption{Principais hiperparâmetros de treinamento e ambiente computacional.}
+  \label{tab:hyperparams}
+  \resizebox{\linewidth}{!}{%
+  \begin{tabular}{ll}
+    \toprule
+    \textbf{Parâmetro} & \textbf{Configuração Utilizada} \\
+    \midrule
+    GPU (Hardware)      & NVIDIA GeForce RTX 3070 Ti (CUDA) \\
+    Framework           & PyTorch 2.15 (Python 3.12) \\
+    Grade e Janela      & Reamostragem $5\text{ min}$ $\cdot$ $\texttt{lookback}=48$ ($4\text{h}$) $\to$ $\texttt{horizon}=1$ ($5\text{ min}$) \\
+    Validação           & \texttt{TimeSeriesSplit} (5 \textit{folds}) + Teste Holdout ($15\%$) \\
+    Épocas / Batch Size & $100$ épocas (máx.) $\cdot$ $\texttt{batch\_size}=64$ \\
+    Otimizador / LR     & \texttt{AdamW} $\cdot$ $\text{lr} = 0{,}001$ ($10^{-3}$) \\
+    Função de Perda     & \textit{Huber Loss} ($\delta = 1{,}0$) \\
+    LR Scheduler        & \texttt{ReduceLROnPlateau} ($\text{factor}=0{,}5$, $\text{patience}=3$) \\
+    Gradient Clipping   & Norma $L_2$ máxima $= 1{,}0$ \\
+    Early Stopping      & $\text{patience}=15$ épocas ($\texttt{min\_delta}=1\text{e-}5$) \\
+    Semente (\texttt{seed}) & $42$ (por \textit{fold} $k$: $42 + k - 1$) \\
+    \bottomrule
+  \end{tabular}%
+  }
+\end{table}
+
+\subsection{Métricas de Avaliação em Escala Física}
+
+Após a inferência, as previsões sofrem transformação inversa do \texttt{StandardScaler} para a unidade física original (eficiência politrópica em~$\%$). Para um conjunto de $N$ amostras com valores reais $y_i$ e preditos $\hat{y}_i$, calculam-se:
+\begin{align}
+  \text{RMSE} &= \sqrt{\frac{1}{N}\sum_{i=1}^{N}(y_i - \hat{y}_i)^2}, &
+  \text{MAE} &= \frac{1}{N}\sum_{i=1}^{N}|y_i - \hat{y}_i|, \\
+  \text{MAPE} &= \frac{100}{N}\sum_{i=1}^{N}\left|\frac{y_i - \hat{y}_i}{y_i}\right|, &
+  \text{sMAPE} &= \frac{200}{N}\sum_{i=1}^{N}\frac{|y_i-\hat{y}_i|}{|y_i|\!+\!|\hat{y}_i|},
+\end{align}
+além do coeficiente de determinação:
+\begin{equation}
+  R^2 = 1 - \frac{\sum_{i=1}^{N}(y_i - \hat{y}_i)^2}{\sum_{i=1}^{N}(y_i - \bar{y})^2},
+\end{equation}
+onde $\bar{y}$ denota a média amostral da série alvo na partição avaliada.
+
+% ==============================================================================
+% IV. Arquiteturas Avaliadas
+% ==============================================================================
+\section{Arquiteturas Avaliadas}
+\label{sec:modelos}
+
+As quatro arquiteturas investigadas foram estruturadas com complexidade crescente e diferentes mecanismos de modelagem temporal e regularização, ilustradas em diagrama de blocos na Fig.~\ref{fig:modelos_tikz} e sintetizadas na Tabela~\ref{tab:modelos_resumo}.
+
+\begin{figure*}[t]
+  \centering
+  \resizebox{0.96\textwidth}{!}{%
+  \begin{tikzpicture}[
+    font=\sffamily\scriptsize,
+    node distance=0.45cm,
+    blk/.style={rectangle, rounded corners=4pt, draw=#1!75!black, fill=#1!10,
+                line width=0.85pt, align=center, minimum height=0.95cm, minimum width=2.4cm, inner sep=4pt},
+    arr/.style={-{Stealth[length=2.2mm]}, line width=0.85pt, draw=black!75},
+    lbl/.style={font=\sffamily\footnotesize\bfseries, anchor=west}
+  ]
+    % (a) MLP - Baseline
+    \node[lbl] (la) at (0, 0) {(a) MLP - Baseline ($41{,}2\text{k}$ parâmetros)};
+    \node[blk=blue, below=0.22cm of la.south west, anchor=north west] (a1) {\textbf{Entrada}\\$48$ passos $\times$ $12$ tags};
+    \node[blk=gray, right=of a1] (a2) {\textbf{Achatamento}\\$576$ valores};
+    \node[blk=purple, right=of a2] (a3) {\textbf{Camada Densa 1}\\$64$ neurônios (\texttt{ReLU})};
+    \node[blk=purple, right=of a3] (a4) {\textbf{Camada Densa 2}\\$64$ neurônios (\texttt{ReLU})};
+    \node[blk=green!65!black, right=of a4] (a5) {\textbf{Saída}\\Previsão ($t$)};
+    \draw[arr] (a1) -- (a2); \draw[arr] (a2) -- (a3); \draw[arr] (a3) -- (a4); \draw[arr] (a4) -- (a5);
+
+    % (b) GRU - Padrão
+    \node[lbl] (lb) at (0, -2.05) {(b) GRU - Padrão ($40{,}0\text{k}$ parâmetros)};
+    \node[blk=blue, below=0.22cm of lb.south west, anchor=north west] (b1) {\textbf{Entrada}\\$48$ passos $\times$ $12$ tags};
+    \node[blk=teal, right=0.85cm of b1] (b2) {\textbf{GRU (2 camadas)}\\$64$ neurônios (sem reg.)};
+    \node[blk=gray, right=0.85cm of b2] (b3) {\textbf{Último Estado}\\Resumo das $4\text{h}$};
+    \node[blk=green!65!black, right=0.85cm of b3] (b4) {\textbf{Saída Linear}\\Previsão ($t$)};
+    \draw[arr] (b1) -- (b2); \draw[arr] (b2) -- (b3); \draw[arr] (b3) -- (b4);
+
+    % (c) GRU - Regularização
+    \node[lbl] (lc) at (0, -4.10) {(c) GRU - Regularização ($42{,}2\text{k}$ parâmetros)};
+    \node[blk=blue, below=0.22cm of lc.south west, anchor=north west] (c1) {\textbf{Entrada}\\$48 \times 12$};
+    \node[blk=orange, right=of c1] (c2) {\textbf{Dropout}\\Entrada ($10\%$)};
+    \node[blk=teal, right=of c2] (c3) {\textbf{GRU (2 cam.)}\\$64$ neur. (drop $25\%$)};
+    \node[blk=purple, right=of c3] (c4) {\textbf{LayerNorm + MLP}\\$64 \to 32$ (\texttt{GELU})};
+    \node[blk=green!65!black, right=of c4] (c5) {\textbf{Saída}\\Previsão ($t$)};
+    \draw[arr] (c1) -- (c2); \draw[arr] (c2) -- (c3); \draw[arr] (c3) -- (c4); \draw[arr] (c4) -- (c5);
+
+    % (d) CNN1D + GRU
+    \node[lbl] (ld) at (0, -6.15) {(d) CNN1D + GRU ($69{,}5\text{k}$ parâmetros)};
+    \node[blk=blue, below=0.22cm of ld.south west, anchor=north west] (d1) {\textbf{Entrada}\\$48 \times 12$};
+    \node[blk=orange, right=of d1] (d2) {\textbf{CNN 1D Causal}\\$2$ blocos ($k=5,3$)};
+    \node[blk=gray, right=of d2] (d3) {\textbf{Atalho Residual}\\Soma c/ entrada};
+    \node[blk=teal, right=of d3] (d4) {\textbf{GRU (2 cam.)}\\$64$ neur. (drop $20\%$)};
+    \node[blk=green!65!black, right=of d4] (d5) {\textbf{MLP + Saída}\\Previsão ($t$)};
+    \draw[arr] (d1) -- (d2); \draw[arr] (d2) -- (d3); \draw[arr] (d3) -- (d4); \draw[arr] (d4) -- (d5);
+    \draw[arr, dashed, draw=orange!75!black] (d1.north) -- ++(0,0.28) -| (d3.north);
+  \end{tikzpicture}%
+  }
+  \caption{Arquiteturas neurais avaliadas para previsão multivariada de eficiência politrópica: (a) MLP - Baseline, (b) GRU - Padrão, (c) GRU - Regularização e (d) Híbrido CNN1D + GRU.}
+  \label{fig:modelos_tikz}
+\end{figure*}
+
+\subsection{MLP - Baseline}
+O modelo \textbf{MLP - Baseline} achata integralmente a janela temporal de $4\text{ horas}$ ($48 \times 12$) em um vetor único de $576$ entradas, processado por duas camadas totalmente conectadas com $64$ neurônios cada e função de ativação \texttt{ReLU}, seguidas de projeção linear escalar. Não há modelagem sequencial explícita nem regularização (\textit{dropout} e penalização $L_2$ nulos). Com $41.153$ ($\approx 41{,}2\text{k}$) parâmetros treináveis, atua como referência básica para quantificar o ganho real das arquiteturas temporais.
+
+\subsection{GRU - Padrão}
+A arquitetura \textbf{GRU - Padrão} lê a janela temporal passo a passo por meio de uma rede recorrente GRU pura de $2$ camadas empilhadas com dimensão oculta $h = 64$. O estado oculto do último instante resume o histórico das últimas $4\text{ horas}$ e alimenta diretamente uma camada linear de saída. Deliberadamente livre de \textit{dropout}, \texttt{LayerNorm} e decaimento de pesos ($L_2 = 0$), constitui uma arquitetura recorrente enxuta com $40.001$ ($\approx 40{,}0\text{k}$) parâmetros.
+
+\subsection{GRU - Regularização}
+A \textbf{GRU - Regularização} preserva a mesma base recorrente de $2$ camadas ($h = 64$), porém introduz múltiplos mecanismos voltados ao controle de \textit{overfitting}: \textit{dropout} na entrada ($10\%$), \textit{dropout} entre camadas recorrentes ($25\%$), normalização \texttt{LayerNorm}, cabeça densa intermediária de $64 \to 32$ neurônios com ativação \texttt{GELU} (e \textit{dropout} associado) além de \textit{weight decay} de $5 \times 10^{-4}$ no otimizador. Totalizando $42.241$ ($\approx 42{,}2\text{k}$) parâmetros, permite testar em experimento controlado se uma regularização intensa favorece a generalização nesse regime de dados.
+
+\subsection{Híbrido CNN1D + GRU}
+O modelo híbrido \textbf{CNN1D + GRU} combina extração de padrões locais de curto prazo com memória sequencial de longo prazo. A entrada passa por dois blocos convolucionais 1D estritamente \textbf{causais} --- utilizando preenchimento exclusivamente à esquerda para impedir acesso ao futuro --- com tamanhos de núcleo $k = 5$ e $k = 3$ e normalização \texttt{BatchNorm}. Um \textbf{atalho residual} soma a representação original da entrada aos mapas convolucionais extraídos, preservando o nível absoluto dos sensores antes do processamento por um \textit{backbone} GRU de $2$ camadas ($h = 64$, \textit{dropout} de $20\%$) e cabeça MLP final ($69.505$ parâmetros, $\approx 69{,}5\text{k}$, com \textit{weight decay} de $10^{-4}$).
+
+\begin{table}[t]
+  \centering
+  \caption{Comparativo estrutural entre os quatro modelos avaliados.}
+  \label{tab:modelos_resumo}
+  \resizebox{\linewidth}{!}{%
+  \begin{tabular}{lllc}
+    \toprule
+    \textbf{Modelo} & \textbf{Tipo} & \textbf{Regularização Principal} & \textbf{Parâmetros} \\
+    \midrule
+    MLP - Baseline      & \textit{Feedforward} denso & Nenhuma ($0\%$ drop, $L_2=0$) & $41.153$ \\
+    GRU - Padrão        & Recorrente puro (2 cam.)   & Nenhuma ($0\%$ drop, $L_2=0$) & $40.001$ \\
+    GRU - Regularização & Recorrente + cabeça \texttt{GELU} & Drop $0{,}10/0{,}25$, \texttt{LayerNorm}, $L_2=5\text{e-}4$ & $42.241$ \\
+    CNN1D + GRU         & Híbrido causal + residual  & \texttt{BatchNorm}, Drop $0{,}20$, $L_2=1\text{e-}4$ & $69.505$ \\
+    \bottomrule
+  \end{tabular}%
+  }
+\end{table}
+
+% ==============================================================================
+% V. Resultados e Discussão
+% ==============================================================================
+\section{Resultados e Discussão}
+\label{sec:resultados}
+
+Os resultados agregados ao longo dos cinco \textit{folds} da validação cruzada temporal (Média $\pm$ Desvio Padrão) encontram-se na Tabela~\ref{tab:cv_results}, enquanto o desempenho final sobre a partição cega de Teste Holdout ($7.764$ janelas) é apresentado na Tabela~\ref{tab:test_results}.
+
+\begin{table*}[t]
+  \centering
+  \caption{Validação Cruzada Temporal (\texttt{TimeSeriesSplit}, 5 Folds -- Média $\pm$ Desvio Padrão em escala física).}
+  \label{tab:cv_results}
+  \resizebox{0.92\textwidth}{!}{%
+  \begin{tabular}{lccccc}
+    \toprule
+    \textbf{Modelo} & \textbf{RMSE} & \textbf{MAE} & \textbf{MAPE (\%)} & \textbf{sMAPE (\%)} & \textbf{$R^2$} \\
+    \midrule
+    MLP - Baseline        & $0{,}5701 \pm 0{,}0818$ & $0{,}4188 \pm 0{,}0651$ & $0{,}50 \pm 0{,}08$ & $0{,}50 \pm 0{,}08$ & $0{,}6968 \pm 0{,}1895$ \\
+    \textbf{GRU - Padrão} & $\mathbf{0{,}4824 \pm 0{,}0773}$ & $\mathbf{0{,}3479 \pm 0{,}0520}$ & $\mathbf{0{,}42 \pm 0{,}07}$ & $\mathbf{0{,}42 \pm 0{,}07}$ & $\mathbf{0{,}7836 \pm 0{,}1431}$ \\
+    GRU - Regularização   & $0{,}5993 \pm 0{,}1810$ & $0{,}4138 \pm 0{,}0868$ & $0{,}50 \pm 0{,}11$ & $0{,}50 \pm 0{,}11$ & $0{,}6962 \pm 0{,}1605$ \\
+    CNN1D + GRU           & $0{,}5442 \pm 0{,}1420$ & $0{,}3761 \pm 0{,}0718$ & $0{,}45 \pm 0{,}09$ & $0{,}45 \pm 0{,}09$ & $0{,}7439 \pm 0{,}1531$ \\
+    \bottomrule
+  \end{tabular}%
+  }
+\end{table*}
+
+\begin{table*}[t]
+  \centering
+  \caption{Avaliação no Teste Holdout (Partição Cega -- 7.764 Janelas).}
+  \label{tab:test_results}
+  \resizebox{0.85\textwidth}{!}{%
+  \begin{tabular}{lccccc}
+    \toprule
+    \textbf{Modelo} & \textbf{RMSE} & \textbf{MAE} & \textbf{MAPE (\%)} & \textbf{sMAPE (\%)} & \textbf{$R^2$} \\
+    \midrule
+    MLP - Baseline        & $0{,}4959$ & $0{,}3734$ & $0{,}45$ & $0{,}45$ & $0{,}6487$ \\
+    \textbf{GRU - Padrão} & $\mathbf{0{,}4432}$ & $\mathbf{0{,}3241}$ & $\mathbf{0{,}39}$ & $\mathbf{0{,}39}$ & $\mathbf{0{,}7194}$ \\
+    GRU - Regularização   & $0{,}4778$ & $0{,}3500$ & $0{,}42$ & $0{,}42$ & $0{,}6739$ \\
+    CNN1D + GRU           & $0{,}4610$ & $0{,}3402$ & $0{,}41$ & $0{,}41$ & $0{,}6964$ \\
+    \bottomrule
+  \end{tabular}%
+  }
+\end{table*}
+
+\subsection{Desempenho Comparativo e Evolução por Fold}
+
+A \textbf{GRU - Padrão} superou todos os concorrentes em absolutamente todas as métricas analisadas, tanto na média da validação cruzada ($\text{RMSE} = 0{,}4824 \pm 0{,}0773$, $\text{MAE} = 0{,}3479 \pm 0{,}0520$, $\text{MAPE} = 0{,}42 \pm 0{,}07\%$ e $R^2 = 0{,}7836 \pm 0{,}1431$) quanto no Teste Holdout ($\text{RMSE} = 0{,}4432$, $\text{MAE} = 0{,}3241$, $\text{MAPE} = 0{,}39\%$ e $R^2 = 0{,}7194$). Como referência adicional de processo, um baseline ingênuo de persistência ($\hat{y}_{t+1} = y_t$) obtém $\text{RMSE} = 0{,}6636$ e $R^2 = 0{,}3710$ no Teste Holdout, de modo que a GRU Padrão reduz o erro quadrático médio em aproximadamente $33{,}2\%$ frente à simples repetição do último valor observado.
+
+A superioridade dos modelos temporais fica evidente ao comparar a GRU Padrão e a CNN1D + GRU ($\text{RMSE} = 0{,}4610$ e $R^2 = 0{,}6964$ no teste) com o \textbf{MLP - Baseline} ($\text{RMSE} = 0{,}4959$ e $R^2 = 0{,}6487$ no teste). Embora o MLP receba exatamente os mesmos $48 \times 12$ valores, o achatamento destrói a ordenação cronológica e obriga a primeira camada densa a aprender pesos independentes por instante defasado, perdendo eficiência estatística.
+
+A evolução do MAPE ao longo dos cinco \textit{folds} (Fig.~\ref{fig:cv_mape}) mostra que a GRU Padrão alcança o menor erro em todos os subperíodos avaliados, apresentando também a menor dispersão entre \textit{folds}. Nota-se ainda que o \textit{Fold} 2 e o \textit{Fold} 3 concentram as maiores dificuldades para todos os modelos devido a transições operacionais abruptas ocorridas entre novembro e dezembro de 2019 (visíveis na Fig.~\ref{fig:eda_serie}). À medida que o histórico de treino se expande nos \textit{Folds} 4 e 5, os modelos recorrentes e o híbrido consolidam sua vantagem sobre o MLP.
+
+\begin{figure}[t]
+  \centering
+  \safegraphic[width=\linewidth]{../results/ai_bs64_ep100_pat15/cv_folds_evolution_mape_pct.pdf}
+  \caption{Evolução do MAPE ($\%$) por modelo ao longo dos 5 \textit{folds} do \texttt{TimeSeriesSplit}.}
+  \label{fig:cv_mape}
+\end{figure}
+
+\subsection{Impacto da Regularização e Dinâmica de Convergência}
+
+Um resultado particularmente informativo do experimento reside no contraste entre a \textbf{GRU - Padrão} e a \textbf{GRU - Regularização}. Embora possuam praticamente o mesmo número de parâmetros ($40{,}0\text{k}$ contra $42{,}2\text{k}$), a inserção simultânea de \textit{dropout} na entrada ($10\%$), \textit{dropout} recorrente ($25\%$), \texttt{LayerNorm} e \textit{weight decay} ($5 \times 10^{-4}$) degradou o desempenho médio para $\text{RMSE} = 0{,}5993 \pm 0{,}1810$ na CV (com pico de $\text{MAPE} = 0{,}64\%$ no \textit{Fold} 3, mesmo convergindo até a época $74$) e $\text{RMSE} = 0{,}4778$ no teste. O descarte estocástico de passos recentes da série temporal via \textit{input dropout}, somado à atenuação dos pesos e à normalização de camada, limitou a capacidade de ajuste às variações rápidas de eficiência, configurando um quadro típico de subajuste (\textit{underfitting}).
+
+Por sua vez, o híbrido \textbf{CNN1D + GRU} ($69{,}5\text{k}$ parâmetros) ocupou a segunda colocação geral ($\text{RMSE} = 0{,}4610$ no teste), aproximando-se da GRU Padrão nos \textit{Folds} 4 e 5, quando o volume de amostras de treinamento se torna suficiente para estabilizar suas camadas \texttt{BatchNorm} e filtros convolucionais causais. Já a Fig.~\ref{fig:gru_loss} evidencia a convergência saudável da GRU Padrão no \textit{Fold} 5, atingindo seu mínimo de validação na época $17$ (\textit{loss} normalizada de treino $= 0{,}0292$ e validação $= 0{,}0371$), sem sinais de divergência ou \textit{overfitting} severo mesmo na ausência de \textit{dropout}.
+
+\begin{figure}[t]
+  \centering
+  \safegraphic[width=\linewidth]{../results/ai_bs64_ep100_pat15/gru_standard/loss_train_val.pdf}
+  \caption{Curva de perda \textit{Huber} (escala normalizada) de treino e validação da \textbf{GRU - Padrão} no \textit{Fold} 5, com melhor época indicada em $17$.}
+  \label{fig:gru_loss}
+\end{figure}
+
+\subsection{Análise de Paridade e Aderência Temporal}
+
+Os gráficos de paridade Real vs. Predito permitem inspecionar a calibração linear das previsões por meio do ajuste de mínimos quadrados $\hat{y} = a x + b$. Na validação do \textit{Fold} 5 da GRU Padrão (Fig.~\ref{fig:gru_parity}), observa-se alinhamento consistente em torno da diagonal ideal ($1:1$), com coeficiente angular $a = 0{,}8608$ e intercepto $b = 11{,}7022$.
+
+\begin{figure}[t]
+  \centering
+  \safegraphic[width=0.92\linewidth]{../results/ai_bs64_ep100_pat15/gru_standard/parity_val.pdf}
+  \caption{Diagrama de paridade Real vs. Predito da \textbf{GRU - Padrão} na validação (\textit{Fold} 5), com reta ajustada $y = 0{,}8608x + 11{,}7022$.}
+  \label{fig:gru_parity}
+\end{figure}
+
+A comparação simultânea de paridade entre os quatro modelos (Fig.~\ref{fig:comp_parity}) e os coeficientes reportados na Tabela~\ref{tab:parity_fits} reforçam o compromisso entre viés, variância e dispersão dos resíduos. Nota-se que a \textbf{GRU - Padrão} alcança a inclinação mais próxima da identidade ($a = 0{,}8608$ na validação e $a = 0{,}7743$ no teste) aliada à menor dispersão perpendicular ao redor da reta de ajuste, seguida pelo híbrido \textbf{CNN1D + GRU} ($a = 0{,}8045$ na validação e $a = 0{,}6747$ no teste). Em contrapartida, a \textbf{GRU - Regularização} ($a = 0{,}7562$ / $0{,}7077$) e o \textbf{MLP - Baseline} ($a = 0{,}7328$ / $0{,}6515$) exibem maior achatamento em direção à média, resultando em maiores erros globais de RMSE e MAE.
+
+\begin{figure}[t]
+  \centering
+  \safegraphic[width=0.96\linewidth]{../results/ai_bs64_ep100_pat15/comparison_parity_val.pdf}
+  \caption{Comparativo de paridade Real vs. Predito entre todos os modelos avaliados na validação (\textit{Fold} 5), exibindo as respectivas retas de ajuste linear.}
+  \label{fig:comp_parity}
+\end{figure}
+
+\begin{table}[t]
+  \centering
+  \caption{Coeficientes angular ($a$) e linear ($b$) das retas ajustadas ($\hat{y} = a x + b$) nos gráficos de paridade.}
+  \label{tab:parity_fits}
+  \resizebox{\linewidth}{!}{%
+  \begin{tabular}{lcccc}
+    \toprule
+    \multirow{2}{*}{\textbf{Modelo}} & \multicolumn{2}{c}{\textbf{Validação (Fold 5)}} & \multicolumn{2}{c}{\textbf{Teste Holdout}} \\
+    \cmidrule(lr){2-3} \cmidrule(lr){4-5}
+     & $a$ & $b$ & $a$ & $b$ \\
+    \midrule
+    MLP - Baseline        & $0{,}7328$ & $22{,}3559$ & $0{,}6515$ & $28{,}8650$ \\
+    \textbf{GRU - Padrão} & $\mathbf{0{,}8608}$ & $\mathbf{11{,}7022}$ & $\mathbf{0{,}7743}$ & $\mathbf{18{,}7496}$ \\
+    GRU - Regularização   & $0{,}7562$ & $20{,}4348$ & $0{,}7077$ & $24{,}2719$ \\
+    CNN1D + GRU           & $0{,}8045$ & $16{,}3807$ & $0{,}6747$ & $27{,}0040$ \\
+    \bottomrule
+  \end{tabular}%
+  }
+\end{table}
+
+Por fim, o recorte temporal detalhado de $250$ passos na validação da GRU Padrão (Fig.~\ref{fig:gru_zoom}) confirma visualmente que o modelo acompanha com fidelidade tanto as tendências de queda e subida quanto as oscilações de curto prazo do sinal real de eficiência politrópica, sem defasagem sistemática perceptível.
+
+\begin{figure}[t]
+  \centering
+  \safegraphic[width=\linewidth]{../results/ai_bs64_ep100_pat15/gru_standard/zoom_val.pdf}
+  \caption{Recorte detalhado de 250 passos ($20{,}8\text{ horas}$) comparando a série real de \texttt{act\_poly\_eff} com a previsão gerada pela \textbf{GRU - Padrão}.}
+  \label{fig:gru_zoom}
+\end{figure}
+
+% ==============================================================================
+% VI. Conclusões e Trabalhos Futuros
+% ==============================================================================
+\section{Conclusões e Trabalhos Futuros}
+\label{sec:conclusoes}
+
+Este trabalho comparou quatro arquiteturas de \textit{Deep Learning} na previsão multivariada de curto prazo da eficiência politrópica de um compressor industrial sob um pipeline estritamente causal e livre de vazamento de dados. A partir dos experimentos conduzidos em validação cruzada temporal ($5$ \textit{folds}) e em conjunto cego de teste \textit{holdout}, destacam-se três conclusões centrais:
+
+\begin{enumerate}
+  \item \textbf{Melhor desempenho global:} a \textbf{GRU - Padrão} obteve os melhores resultados tanto na validação cruzada ($\text{RMSE} = 0{,}4824 \pm 0{,}0773$, $R^2 = 0{,}7836 \pm 0{,}1431$) quanto no Teste Holdout ($\text{RMSE} = 0{,}4432$, $\text{MAPE} = 0{,}39\%$, $R^2 = 0{,}7194$), aliando baixa variância entre \textit{folds} e menor complexidade paramétrica ($40{,}0\text{k}$ parâmetros).
+  \item \textbf{Importância da recorrência:} os modelos temporais (\textbf{GRU - Padrão} e \textbf{CNN1D + GRU}) superaram consistentemente o baseline \textbf{MLP}, confirmando o ganho prático de preservar a ordem sequencial das janelas multivariadas em vez de achatá-las.
+  \item \textbf{Impacto da regularização:} a combinação de múltiplas penalizações simultâneas na \textbf{GRU - Regularização} provocou \textit{underfitting}, demonstrando que o controle de \textit{overfitting} precisa ser calibrado à razão entre volume de amostras e capacidade da rede.
+\end{enumerate}
+
+Como trabalhos futuros, sugere-se: (i) calibrar níveis moderados e isolados de regularização para evitar subajuste; (ii) estender a formulação para previsão multi-horizonte ($15\text{ min}$, $30\text{ min}$ e $1\text{ hora}$ à frente); (iii) investigar arquiteturas baseadas em mecanismos de autoatenção (\textit{Transformers} temporais); e (iv) utilizar os resíduos de previsão da GRU Padrão para detecção online de anomalias e degradação incipiente no compressor.
+
+% ==============================================================================
+% Referências
+% ==============================================================================
+\begin{thebibliography}{1}
+
+\bibitem{shaik2022}
+N.~B. Shaik, ``Recurrent neural network-based model for estimating the life condition of a dry gas pipeline,'' \emph{Elsevier}, 2022.
+
+\bibitem{qingfenf2023}
+L.~Qingfenf, ``A deep learning approach for abnormal pore pressure prediction based on multivariate time series of kick,'' \emph{Elsevier}, 2023.
+
+\bibitem{goodfellow2016}
+I.~Goodfellow, Y.~Bengio, e A.~Courville, \emph{Deep Learning}. Cambridge, MA, EUA: MIT Press, 2016.
+
+\end{thebibliography}
+
+\end{document}
