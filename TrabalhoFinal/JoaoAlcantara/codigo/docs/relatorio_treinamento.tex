@@ -1,0 +1,687 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[brazil]{babel}
+\usepackage[a4paper,margin=2.2cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs,multirow,longtable,array}
+\usepackage{graphicx,float,caption,subcaption}
+\usepackage{xcolor,listings,microtype,fancyhdr}
+\usepackage[hidelinks,colorlinks=true,linkcolor=blue!60!black,urlcolor=blue!60!black,citecolor=blue!60!black]{hyperref}
+
+% Cabecalho e rodape
+\setlength{\headheight}{14pt}
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\small\textit{DeepLearning2026-3 --- Pipeline CBM em Compressores Centrífugos}}
+\fancyhead[R]{\small\textit{Relatório Técnico e Reprodutibilidade}}
+\fancyfoot[C]{\thepage}
+
+% Configuracao segura de listings com suporte UTF-8 para portugues
+\definecolor{codebg}{rgb}{0.96,0.97,0.98}
+\definecolor{codeframe}{rgb}{0.82,0.85,0.88}
+\definecolor{codekw}{rgb}{0.10,0.32,0.65}
+\definecolor{codecom}{rgb}{0.35,0.45,0.38}
+\definecolor{codestr}{rgb}{0.65,0.20,0.18}
+
+\lstset{
+  backgroundcolor=\color{codebg},
+  frame=single,
+  rulecolor=\color{codeframe},
+  basicstyle=\ttfamily\footnotesize,
+  keywordstyle=\color{codekw}\bfseries,
+  commentstyle=\color{codecom}\itshape,
+  stringstyle=\color{codestr},
+  breaklines=true,
+  breakatwhitespace=false,
+  showstringspaces=false,
+  numbers=left,
+  numberstyle=\tiny\color{gray},
+  numbersep=6pt,
+  tabsize=2,
+  inputencoding=utf8,
+  extendedchars=true,
+  literate=
+    {á}{{\'a}}1 {à}{{\`a}}1 {ã}{{\~a}}1 {â}{{\^a}}1
+    {é}{{\'e}}1 {ê}{{\^e}}1
+    {í}{{\'i}}1
+    {ó}{{\'o}}1 {ô}{{\^o}}1 {õ}{{\~o}}1
+    {ú}{{\'u}}1 {ü}{{\"u}}1
+    {ç}{{\c{c}}}1
+    {Á}{{\'A}}1 {À}{{\`A}}1 {Ã}{{\~A}}1 {Â}{{\^A}}1
+    {É}{{\'E}}1 {Ê}{{\^E}}1
+    {Í}{{\'I}}1
+    {Ó}{{\'O}}1 {Ô}{{\^O}}1 {Õ}{{\~O}}1
+    {Ú}{{\'U}}1 {Ü}{{\"U}}1
+    {Ç}{{\c{C}}}1
+}
+
+% Macro segura para inclusao das figuras vetoriais PDF
+\newcommand{\includeplot}[2][width=0.92\textwidth]{%
+  \IfFileExists{#2}{%
+    \includegraphics[#1]{#2}%
+  }{%
+    \fbox{\parbox{0.85\textwidth}{\centering\small Figura não encontrada em \texttt{\detokenize{#2}}. Execute \texttt{python ai/run.py --config ai/config.yaml} para gerá-la.}}%
+  }%
+}
+
+\title{\textbf{Relatório Técnico e Guia Completo de Reprodutibilidade:\\Predição de Eficiência Politrópica em Compressores Centrífugos Industriais via Redes Neurais e Validação Cruzada Temporal Sem \textit{Data Leakage}}}
+\author{Repositório \texttt{DeepLearning2026-3} --- Monitoramento Baseado em Condição (CBM)}
+\date{Dezembro de 2026}
+
+\begin{document}
+\shorthandoff{"}
+
+\maketitle
+
+\begin{abstract}
+Este relatório documenta integralmente a arquitetura de software, o tratamento físico-estatístico dos dados, a formulação matemática dos modelos neurais, os hiperparâmetros, as especificações computacionais e os resultados experimentais do pipeline de predição de séries temporais desenvolvido no repositório \texttt{DeepLearning2026-3}. O problema consiste em prever a eficiência politrópica real (\texttt{act\_poly\_eff}, em \%) do 1º estágio de um compressor centrífugo industrial a partir de 12 séries multivariadas do historiador de processo (\texttt{data/compressor.csv}, 547.508 registros brutos cobrindo 182 dias de operação). O pipeline implementa quatro arquiteturas em PyTorch puro --- \textbf{MLP Simples (Baseline)}, \textbf{GRU Padrão (sem regularização)}, \textbf{GRU com Regularização} e \textbf{Híbrido CNN1D + GRU} --- avaliadas sob protocolo rigoroso de \textbf{Validação Cruzada Temporal (\texttt{TimeSeriesSplit}, $K=5$ folds)} com janela expansível, barreira de embargo temporal, imputação estritamente causal, escalonamento confinado ao conjunto de treino de cada fold, \textit{Gradient Clipping}, \textit{Learning Rate Scheduler}, \textit{Early Stopping} e avaliação final em partição cega de \textbf{Teste Holdout} (15\% finais). Todos os gráficos são exportados em PDF vetorial pareados 1-para-1 com arquivos CSV contendo os valores exatos plotados. Na escala física original, a \textbf{GRU Padrão} obteve o melhor desempenho global ($\text{RMSE} = 0{,}4880 \pm 0{,}0777\%$ e $R^2 = 0{,}7758$ na CV; $\text{RMSE} = 0{,}4386\%$, $\text{MAE} = 0{,}3212\%$, $\text{MAPE} = 0{,}39\%$ e $R^2 = 0{,}7251$ no Teste Holdout), superando em $33{,}9\%$ o baseline físico de persistência ($\text{RMSE} = 0{,}6636\%$, $R^2 = 0{,}3710$). Todas as configurações e comandos necessários para replicação exata encontram-se especificados neste documento.
+\end{abstract}
+
+\tableofcontents
+\newpage
+
+% ==============================================================================
+\section{Arquitetura de Software e Fluxo de Execução (\texttt{ai/})}
+% ==============================================================================
+
+O código de treinamento e avaliação é inteiramente modularizado sob o pacote \texttt{ai/}, escrito em Python 3.12 e PyTorch puro (sem dependências de frameworks de alto nível como PyTorch Lightning). A organização foi projetada para separar claramente ingestão, pré-processamento anti-vazamento, janelamento, definição de arquiteturas, laço de treinamento e avaliação física.
+
+\subsection{Estrutura dos Módulos}
+
+O fluxo de ponta a ponta segue a sequência:
+\begin{center}
+\small
+\texttt{CLI (run.py)} $\longrightarrow$ \texttt{TimeSeriesPipeline} $\longrightarrow$ \texttt{CompressorDataLoader} $\longrightarrow$ \texttt{TimeSeriesPreprocessor} \\
+$\longrightarrow$ \texttt{SlidingWindowDataset / DataLoader} $\longrightarrow$ \texttt{build\_model} $\longrightarrow$ \texttt{PyTorchTrainer} $\longrightarrow$ \texttt{ModelEvaluator}
+\end{center}
+
+As responsabilidades exatas de cada arquivo são descritas a seguir:
+
+\begin{itemize}
+  \item \textbf{\texttt{run.py} e \texttt{ai/run.py} (Interface de Linha de Comando):}
+  O script \texttt{run.py} na raiz delega diretamente para \texttt{ai.run.main()}. O parser \texttt{build\_arg\_parser()} aceita o arquivo YAML via \texttt{-c/--config}, argumento posicional ou sintaxe \texttt{--"caminho.yaml"} (\texttt{resolve\_config\_arg}), além de sobrescritas opcionais em tempo de execução (\texttt{--model}, \texttt{--n-splits}, \texttt{--no-cv}, \texttt{--epochs}, \texttt{--batch-size}, \texttt{--lr}, \texttt{--device}, \texttt{--seed} e \texttt{--output-dir}) aplicadas por \texttt{apply\_cli\_overrides()}.
+
+  \item \textbf{\texttt{ai/pipeline/pipeline.py} (Orquestrador Principal):}
+  Define \texttt{TimeSeriesPipeline}, \texttt{load\_yaml\_config()} (usando exclusivamente \texttt{yaml.safe\_load}), \texttt{set\_global\_seed()} e \texttt{resolve\_device()}. Em \texttt{run()}, instancia o carregador, o pré-processador e despacha para \texttt{\_run\_cv()} (quando \texttt{cv.enabled: true}) ou \texttt{\_run\_holdout()} (quando \texttt{cv.enabled: false}). Antes de cada modelo e fold, reinicia a semente pseudoaleatória (\texttt{seed + fold\_idx - 1}) para garantir comparação justa entre arquiteturas. Ao término, consolida o arquivo \texttt{pipeline\_report.json}.
+
+  \item \textbf{\texttt{ai/loader/data\_loader.py} (Ingestão Segura e Padronização):}
+  A classe \texttt{CompressorDataLoader} resolve o caminho do CSV, lê o índice temporal no formato \texttt{ISO8601}, impõe ordenação cronológica estrita (\texttt{sort\_index()}), consolida timestamps duplicados pela média no mesmo instante $t$, renomeia as 12 tags industriais via dicionário \texttt{COL\_MAP}, remove colunas 100\% nulas e executa a reconstrução analítica instantânea de \texttt{poly\_eff\_dev}.
+
+  \item \textbf{\texttt{ai/preprocessing/preprocessor.py} (Pré-processamento Causal Anti-\textit{Leakage}):}
+  A classe \texttt{TimeSeriesPreprocessor} executa regularização temporal causal (\texttt{resample}), mascaramento físico instantâneo, separação entre desenvolvimento (85\%) e Teste Holdout (15\%), criação dos folds com \texttt{TimeSeriesSplit} em \texttt{process\_cv()}, preenchimento \textit{forward-fill} curto isolado por partição, ajuste (\texttt{.fit()}) dos escalonadores exclusivamente nas linhas válidas do treino de cada fold e auditoria matemática em tempo de execução via \texttt{verify\_no\_leakage()}. Retorna objetos \texttt{PreparedSplits} e \texttt{PreparedCVSplits}.
+
+  \item \textbf{\texttt{ai/preprocessing/dataset.py} (Janelamento Vetorizado $\mathcal{O}(1)$):}
+  A classe \texttt{SlidingWindowDataset} constrói tensores \texttt{float32} contíguos em memória e utiliza soma cumulativa (\texttt{np.cumsum}) para localizar em $\mathcal{O}(1)$ apenas blocos contínuos de comprimento $\text{lookback} + \text{horizon}$ totalmente livres de \texttt{NaN}. A função \texttt{create\_dataloaders()} verifica por asserção que o último timestamp-alvo do treino é estritamente menor que a primeira entrada da validação/teste, ativando \texttt{shuffle=True} apenas no treino e \texttt{shuffle=False} na validação e no teste.
+
+  \item \textbf{\texttt{ai/models/} (\texttt{base.py}, \texttt{mlp.py}, \texttt{gru.py}, \texttt{cnn\_gru.py}, \texttt{lstm.py}, \texttt{factory.py}):}
+  Define a classe abstrata \texttt{BaseTimeSeriesForecaster} (contrato de entrada $(B, L, C_{\text{in}})$ e saída $(B, H, C_{\text{out}})$, contagem de parâmetros e inicialização ortogonal/Xavier para RNNs), as arquiteturas concretas e a fábrica \texttt{build\_model()} com resolução específica de hiperparâmetros de regularização e otimização (\texttt{resolve\_model\_training\_params()}).
+
+  \item \textbf{\texttt{ai/training/trainer.py} (Motor de Treinamento):}
+  A classe \texttt{PyTorchTrainer} implementa o laço em PyTorch puro com suporte a perdas (\texttt{HuberLoss}, \texttt{MSELoss}, \texttt{L1Loss}), otimizadores (\texttt{AdamW}, \texttt{Adam}, \texttt{SGD}), \textit{Gradient Clipping} via \texttt{clip\_grad\_norm\_} (registrando a norma L2 média pré-clipping), escalonadores de taxa de aprendizado (\texttt{ReduceLROnPlateau}, \texttt{CosineAnnealingLR}, \texttt{StepLR}), \textit{Early Stopping} baseado em \texttt{val\_loss} e salvamento seguro apenas do \texttt{state\_dict} (\texttt{best\_<modelo>.pt}).
+
+  \item \textbf{\texttt{ai/evaluation/evaluator.py} (Avaliação Física e Exportação Pareada):}
+  A classe \texttt{ModelEvaluator} executa inferência sob \texttt{@torch.no\_grad()}, reverte a normalização usando o \texttt{target\_scaler} específico de cada fold, calcula todas as métricas de regressão na escala física original (\texttt{compute\_regression\_metrics}), consolida as predições \textit{Out-Of-Fold} (\texttt{OOF}) e grava todos os gráficos via \texttt{\_save\_plot\_with\_csv()}, garantindo pareamento 1-para-1 entre cada arquivo \texttt{.pdf} e seu respectivo \texttt{.csv}.
+\end{itemize}
+
+% ==============================================================================
+\section{Conjunto de Dados e Tratamento Completo dos Sinais}
+% ==============================================================================
+
+\subsection{Caracterização do Conjunto Bruto}
+
+O conjunto de dados \texttt{data/compressor.csv} contém medições do sistema de Monitoramento Baseado em Condição (CBM) do 1º estágio de um compressor centrífugo industrial:
+\begin{itemize}
+  \item \textbf{Total de registros brutos:} 547.508 linhas $\times$ 12 colunas originais (110,8 MB).
+  \item \textbf{Período temporal:} \texttt{2019-09-01 03:00:16} até \texttt{2020-03-01 02:59:52} (182 dias contínuos).
+  \item \textbf{Dinâmica de amostragem do historiador:} taxa nominal de \texttt{30 s} (487.952 intervalos), com ocorrência do fenômeno de assincronia \textit{split-row clock skew} (29.315 intervalos de \texttt{28 s} seguidos de 28.529 intervalos de \texttt{2 s}, gerando registros alternados incompletos) e compressão \textit{deadband} de \texttt{600 s} (10 minutos) durante paradas de máquina.
+\end{itemize}
+
+\subsection{Variáveis Monitoradas e Reconstrução Analítica}
+
+As variáveis monitoradas pertencem a 4 famílias termodinâmicas (cada uma com valor real \textit{Actual}, valor teórico de projeto \textit{Expected} e desvio relativo \textit{Deviation}). Todas as 12 séries padronizadas detalhadas na Tabela~\ref{tab:features} compõem o vetor de entrada $\mathbf{x}_t \in \mathbb{R}^{12}$, sendo \texttt{act\_poly\_eff} a variável alvo $y_t \in \mathbb{R}$.
+
+\begin{table}[H]
+\centering
+\caption{Mapeamento das 12 variáveis de entrada (\texttt{COL\_MAP}) e variável alvo do pipeline.}
+\label{tab:features}
+\scriptsize
+\setlength{\tabcolsep}{4pt}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{llll}
+\toprule
+\textbf{Nome Padronizado} & \textbf{Tag Original no CSV} & \textbf{Família / Grandeza} & \textbf{Papel} \\
+\midrule
+\texttt{act\_press\_ratio} & \texttt{PH (CBM) 1st Stage ActPress Ratio} & Razão de Pressão Real ($-$) & Feature \\
+\texttt{exp\_press\_ratio} & \texttt{PH (CBM) 1st Stage ExpPress Ratio} & Razão de Pressão Esperada ($-$) & Feature \\
+\texttt{press\_rat\_dev}   & \texttt{PH (CBM) 1st Stage Press Rat Dev}   & Desvio Razão de Pressão (\%) & Feature \\
+\texttt{act\_poly\_head}   & \texttt{PH (CBM) 1st Stg ActCompr Poly Head} & Head Politrópico Real ($\text{kJ/kg}$) & Feature \\
+\texttt{exp\_poly\_head}   & \texttt{PH (CBM) 1st Stg ExpCompr Poly Head} & Head Politrópico Esperado ($\text{kJ/kg}$) & Feature \\
+\texttt{poly\_head\_dev}   & \texttt{PH (CBM) 1st Stage Poly Head Dev}   & Desvio Head Politrópico (\%) & Feature \\
+\texttt{act\_shaft\_power} & \texttt{PH (CBM) 1st Stage ActShaft Power}  & Potência de Eixo Real ($\text{kW}$) & Feature \\
+\texttt{exp\_shaft\_power} & \texttt{PH (CBM) 1st Stage ExpShaft Power}  & Potência de Eixo Esperada ($\text{kW}$) & Feature \\
+\texttt{shaft\_pwr\_dev}   & \texttt{PH (CBM) 1st Stage Shft Pwr Dev}    & Desvio Potência de Eixo (\%) & Feature \\
+\texttt{act\_poly\_eff}    & \texttt{PH (CBM) 1st Stage ActCompr Poly Eff} & Eficiência Politrópica Real (\%) & \textbf{Feature + Alvo} \\
+\texttt{exp\_poly\_eff}    & \texttt{PH (CBM) 1st Stage ExpCompr Poly Eff} & Eficiência Politrópica Esperada (\%) & Feature \\
+\texttt{poly\_eff\_dev}    & \textit{Reconstruída analiticamente no instante $t$} & Desvio Eficiência Politrópica (\%) & Feature \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}
+
+No arquivo bruto, a coluna \texttt{PH (CBM) 1st Stage Poly Eff Dev} (\texttt{poly\_eff\_dev\_raw}) apresenta-se 100\% nula e é descartada por \texttt{drop\_all\_nan\_cols=true}. Em seguida, o \texttt{CompressorDataLoader} reconstrói \texttt{poly\_eff\_dev} de maneira estritamente instantânea (sem consultar $t-1$ ou $t+1$) pela identidade de desvio relativo CBM:
+\begin{equation}
+\text{poly\_eff\_dev}(t) =
+\begin{cases}
+0{,}0, & \text{se } \text{exp\_poly\_eff}(t) = 0{,}0 \\
+\dfrac{\text{act\_poly\_eff}(t) - \text{exp\_poly\_eff}(t)}{\text{exp\_poly\_eff}(t)} \times 100, & \text{se } |\text{exp\_poly\_eff}(t)| > 1{,}0 \\
+\text{NaN}, & \text{caso contrário.}
+\end{cases}
+\end{equation}
+
+\subsection{Transformações Temporais, Limpeza Física e Janelamento}
+
+Após o carregamento, os dados passam pelas seguintes etapas em estrita ordem causal:
+
+\begin{enumerate}
+  \item \textbf{Regularização Temporal Causal (\texttt{5min}):}
+  Executa \texttt{df.resample("5min", closed="left", label="left").mean()}. Cada bucket indexado em $t$ agrega apenas leituras no intervalo $[t,\, t + 5\text{ min})$, eliminando os falsos \texttt{NaN} de \textit{split-row} e transformando a série em uma grade regular de \textbf{52.416 passos temporais} (de \texttt{2019-09-01 03:00:00} a \texttt{2020-03-01 02:55:00}).
+
+  \item \textbf{Filtro Físico Instantâneo (Paradas e Glitches):}
+  Regras puramente locais por instante $t$ identificam estados fora de operação normal do compressor:
+  \begin{align}
+    \text{inválido}(t) \iff &\bigl(\text{act\_shaft\_power}(t) \le 4000{,}0\text{ kW}\bigr) \;\lor\; \bigl(\text{act\_press\_ratio}(t) < 1{,}05\bigr) \nonumber \\
+    &\lor\; \bigl(\text{act\_poly\_eff}(t) < 50{,}0\% \;\lor\; \text{act\_poly\_eff}(t) > 100{,}0\%\bigr).
+  \end{align}
+  Na execução completa, exatamente \textbf{209 instantes ($0{,}40\%$)} foram mascarados como \texttt{NaN} via \texttt{df.mask(invalid\_mask)}. Crucialmente, as linhas mascaradas \textbf{não são removidas do \texttt{DataFrame}}, mantendo o espaçamento temporal verdadeiro para que o janelamento posterior jamais conecte artificialmente períodos separados por uma parada de máquina.
+
+  \item \textbf{Divisão Cronológica Antes de Imputar ou Normalizar:}
+  A série regularizada de 52.416 passos é dividida em 85\% iniciais para desenvolvimento via \texttt{TimeSeriesSplit} e 15\% finais para Teste Holdout (detalhado na Seção~\ref{sec:cv}).
+
+  \item \textbf{Imputação Causal Isolada (\texttt{ffill}):}
+  Dentro de cada partição (treino do fold, validação do fold e teste), separadamente, aplica-se \texttt{ffill(limit=3)}. Micro-lacunas de até 15 minutos são preenchidas apenas com o último valor passado conhecido; lacunas maiores (como paradas longas) permanecem como \texttt{NaN}. Jamais se utiliza \texttt{bfill} ou interpolação bilateral.
+
+  \item \textbf{Escalonamento Padronizado (Z-Score) Confinado ao Treino:}
+  Em cada fold $k$, instanciam-se dois objetos \texttt{StandardScaler} independentes (\texttt{feature\_scaler} para $\mathbb{R}^{12}$ e \texttt{target\_scaler} para $\mathbb{R}^{1}$), ajustados via \texttt{.fit()} exclusivamente sobre as linhas sem \texttt{NaN} do conjunto de treino daquele fold:
+  \begin{equation}
+  z_{t,j}^{(k)} = \frac{x_{t,j} - \mu_{\text{treino},j}^{(k)}}{\sigma_{\text{treino},j}^{(k)}}.
+  \end{equation}
+  As partições de validação e teste recebem apenas \texttt{.transform()} com $(\mu_{\text{treino}}^{(k)}, \sigma_{\text{treino}}^{(k)})$ congelados, preservando os valores \texttt{NaN} nas posições de parada (\texttt{\_transform\_preserving\_nan}) e convertendo os dados válidos para \texttt{float32}.
+
+  \item \textbf{Construção de Janelas Deslizantes Sem \texttt{NaN}:}
+  Com \texttt{lookback} $L = 48$ passos (4 horas), \texttt{horizon} $H = 1$ passo (5 minutos à frente) e \texttt{stride} $= 1$, cada amostra $(X_t, \mathbf{y}_t)$ é definida por:
+  \begin{equation}
+  X_t = \left[\mathbf{z}_{t-48},\, \mathbf{z}_{t-47},\, \dots,\, \mathbf{z}_{t-1}\right] \in \mathbb{R}^{48 \times 12}, \qquad
+  y_t = z_{t,\text{target}} \in \mathbb{R}^{1 \times 1}.
+  \end{equation}
+  Por meio de soma cumulativa sobre o vetor booleano de linhas válidas, qualquer janela de 49 passos contíguos que contenha ao menos um \texttt{NaN} é automaticamente descartada antes do treinamento e da avaliação.
+\end{enumerate}
+
+% ==============================================================================
+\section{Validação Cruzada Temporal (\texttt{TimeSeriesSplit}) e Auditoria Anti-\textit{Leakage}}
+\label{sec:cv}
+% ==============================================================================
+
+A avaliação dos modelos adota \texttt{sklearn.model\_selection.TimeSeriesSplit} com $K=5$ folds em janela expansível sobre os primeiros $85\%$ da série ($44.553$ passos de 5 min, correspondentes a \texttt{2019-09-01 03:00} até \texttt{2020-02-02 19:40}), mantendo os últimos $15\%$ ($7.862$ passos, \texttt{2020-02-02 19:50} até \texttt{2020-03-01 02:55}) completamente isolados como conjunto cego de \textbf{Teste Holdout}. Entre o fim de cada partição de treino e o início da validação correspondente (bem como entre o Fold 5 e o Teste Holdout), aplica-se uma barreira temporal (\textit{embargo}) de \texttt{split\_gap\_steps = 1} passo (5 minutos).
+
+\begin{table}[H]
+\centering
+\caption{Composição exata dos 5 folds do \texttt{TimeSeriesSplit} e do Teste Holdout.}
+\label{tab:cv_splits}
+\scriptsize
+\setlength{\tabcolsep}{3.5pt}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{cccccccc}
+\toprule
+\textbf{Partição} & \textbf{Início Treino} & \textbf{Fim Treino} & \textbf{Linhas} & \textbf{Vál. Fit} & \textbf{Jan. Treino} & \textbf{Período de Validação / Teste} & \textbf{Jan. Eval} \\
+\midrule
+Fold 1 & 2019-09-01 03:00 & 2019-09-26 21:50 & 7.427  & 7.085  & 6.941  & 2019-09-26 22:00 $\to$ 2019-10-22 16:40 & 7.269 \\
+Fold 2 & 2019-09-01 03:00 & 2019-10-22 16:35 & 14.852 & 14.450 & 14.258 & 2019-10-22 16:45 $\to$ 2019-11-17 11:25 & 7.259 \\
+Fold 3 & 2019-09-01 03:00 & 2019-11-17 11:20 & 22.277 & 21.857 & 21.565 & 2019-11-17 11:30 $\to$ 2019-12-13 06:10 & 7.377 \\
+Fold 4 & 2019-09-01 03:00 & 2019-12-13 06:05 & 29.702 & 29.282 & 28.990 & 2019-12-13 06:15 $\to$ 2020-01-08 00:55 & 7.377 \\
+Fold 5 & 2019-09-01 03:00 & 2020-01-08 00:50 & 37.127 & 36.707 & 36.415 & 2020-01-08 01:00 $\to$ 2020-02-02 19:40 & 7.377 \\
+\midrule
+\textbf{OOF-CV Total} & \multicolumn{5}{c}{Concatenação estritamente disjunta das predições de validação dos Folds 1--5} & 2019-09-26 22:00 $\to$ 2020-02-02 19:40 & \textbf{36.659} \\
+\textbf{Teste Holdout} & \multicolumn{5}{c}{Avaliado usando o modelo e scaler ajustados no Fold 5} & 2020-02-02 19:50 $\to$ 2020-03-01 02:55 & \textbf{7.764} \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}
+
+\begin{figure}[H]
+  \centering
+  \includeplot[width=0.92\textwidth]{../results/ai/timeseries_split_diagram.pdf}
+  \caption{Esquema cronológico real da Validação Cruzada Temporal (\texttt{TimeSeriesSplit}, 5 folds) e Teste Holdout.}
+  \label{fig:tss_diagram}
+\end{figure}
+
+Em tempo de execução, \texttt{verify\_no\_leakage()} e \texttt{process\_cv()} validam formalmente: (i) ordenação monotônica crescente de todos os índices; (ii) $t_{\max}^{\text{treino},k} < t_{\min}^{\text{val},k}$ e interseção vazia de timestamps em cada fold; (iii) $t_{\max}^{\text{val},k} < t_{\min}^{\text{val},k+1}$ entre todos os folds consecutivos; (iv) $t_{\max}^{\text{val},5} < t_{\min}^{\text{teste}}$; (v) \texttt{n\_samples\_seen\_} do scaler exatamente igual ao número de amostras válidas de treino do fold; e (vi) igualdade numérica ($\text{rtol}=10^{-5}$, $\text{atol}=10^{-6}$) entre \texttt{feature\_scaler.mean\_} e a média apenas do treino do fold. Todas as verificações foram registradas em \texttt{results/ai/pipeline\_report.json} com \texttt{"leakage\_detected": false}.
+
+% ==============================================================================
+\section{Arquiteturas Neurais Implementadas}
+% ==============================================================================
+
+Todas as arquiteturas recebem tensores de entrada $X \in \mathbb{R}^{B \times 48 \times 12}$ e produzem $\hat{\mathbf{y}} \in \mathbb{R}^{B \times 1 \times 1}$.
+
+\subsection{MLP Simples para Baseline (\texttt{mlp\_baseline} --- 41.153 parâmetros)}
+
+Implementada na classe \texttt{MLPBaselineForecaster} (\texttt{ai/models/mlp.py}), a rede achata a janela temporal em um vetor único $\mathbf{u} = \text{vec}(X) \in \mathbb{R}^{576}$ ($48 \times 12$) e aplica duas camadas totalmente conectadas com ativação ReLU, sem dropout nem regularização $L_2$:
+\begin{align}
+\mathbf{h}_1 &= \operatorname{ReLU}(W_1 \mathbf{u} + \mathbf{b}_1), \qquad W_1 \in \mathbb{R}^{64 \times 576}, \\
+\mathbf{h}_2 &= \operatorname{ReLU}(W_2 \mathbf{h}_1 + \mathbf{b}_2), \qquad W_2 \in \mathbb{R}^{64 \times 64}, \\
+\hat{y} &= W_3 \mathbf{h}_2 + \mathbf{b}_3, \qquad W_3 \in \mathbb{R}^{1 \times 64}.
+\end{align}
+As camadas ocultas são inicializadas com \textit{Kaiming Uniform} ($\text{nonlinearity="relu"}$), a projeção final com \textit{Xavier Uniform} e os vieses em zero.
+
+\subsection{GRU Padrão sem Regularização (\texttt{gru\_standard} --- 40.001 parâmetros)}
+
+Implementada na classe \texttt{StandardGRUForecaster} (\texttt{ai/models/gru.py}), consiste em uma \texttt{nn.GRU} de 2 camadas ($d_h = 64$, \texttt{dropout = 0.0} forçado) sem \textit{input dropout}, sem \texttt{LayerNorm}, sem dropout na cabeça e com \texttt{weight\_decay = 0.0}. Em cada passo $t \in \{1,\dots,48\}$ e camada $l \in \{1, 2\}$, a célula GRU atualiza o estado oculto $\mathbf{h}_t^{(l)}$ através das portas de atualização ($\mathbf{z}_t$) e reinicialização ($\mathbf{r}_t$):
+\begin{align}
+\mathbf{r}_t^{(l)} &= \sigma\bigl(W_{ir}^{(l)} \mathbf{x}_t^{(l)} + \mathbf{b}_{ir}^{(l)} + W_{hr}^{(l)} \mathbf{h}_{t-1}^{(l)} + \mathbf{b}_{hr}^{(l)}\bigr), \\
+\mathbf{z}_t^{(l)} &= \sigma\bigl(W_{iz}^{(l)} \mathbf{x}_t^{(l)} + \mathbf{b}_{iz}^{(l)} + W_{hz}^{(l)} \mathbf{h}_{t-1}^{(l)} + \mathbf{b}_{hz}^{(l)}\bigr), \\
+\mathbf{n}_t^{(l)} &= \tanh\bigl(W_{in}^{(l)} \mathbf{x}_t^{(l)} + \mathbf{b}_{in}^{(l)} + \mathbf{r}_t^{(l)} \odot (W_{hn}^{(l)} \mathbf{h}_{t-1}^{(l)} + \mathbf{b}_{hn}^{(l)})\bigr), \\
+\mathbf{h}_t^{(l)} &= (1 - \mathbf{z}_t^{(l)}) \odot \mathbf{n}_t^{(l)} + \mathbf{z}_t^{(l)} \odot \mathbf{h}_{t-1}^{(l)},
+\end{align}
+onde $\mathbf{x}_t^{(1)} = \mathbf{z}_{t} \in \mathbb{R}^{12}$ e $\mathbf{x}_t^{(2)} = \mathbf{h}_t^{(1)} \in \mathbb{R}^{64}$. O último estado oculto $\mathbf{h}_{48}^{(2)} \in \mathbb{R}^{64}$ passa por uma camada linear direta $\hat{y} = W_{\text{out}} \mathbf{h}_{48}^{(2)} + b_{\text{out}}$. Os pesos \texttt{weight\_ih} recebem inicialização \textit{Xavier Uniform}, e os pesos recorrentes \texttt{weight\_hh} recebem inicialização \textbf{Ortogonal}.
+
+\subsection{GRU com Regularização (\texttt{gru\_regularized} --- 42.241 parâmetros)}
+
+Implementada na classe \texttt{RegularizedGRUForecaster} (\texttt{ai/models/gru.py}), acrescenta regularização em quatro níveis sobre a arquitetura GRU:
+\begin{enumerate}
+  \item \textbf{Dropout na entrada:} \texttt{Dropout(0.10)} aplicado ao tensor de entrada $X$;
+  \item \textbf{Dropout recorrente inter-camadas:} \texttt{nn.GRU} com \texttt{dropout = 0.25} entre a 1ª e a 2ª camada;
+  \item \textbf{Normalização e Dropout pós-recorrência:} \texttt{LayerNorm(64)} seguido de \texttt{Dropout(0.25)} sobre $\mathbf{h}_{48}^{(2)}$;
+  \item \textbf{Cabeça MLP regularizada e decaimento $L_2$:} \texttt{Linear(64 $\to$ 32) -> LayerNorm(32) -> GELU -> Dropout(0.125) -> Linear(32 $\to$ 1)}, combinada com \texttt{weight\_decay = 5e-4} no AdamW.
+\end{enumerate}
+
+\subsection{Modelo Híbrido CNN1D + GRU (\texttt{cnn1d\_gru} --- 69.505 parâmetros)}
+
+Implementado na classe \texttt{CNN1DGRUForecaster} (\texttt{ai/models/cnn\_gru.py}), o modelo combina extração convolucional 1D \textbf{estritamente causal} com modelagem sequencial recorrente:
+\begin{enumerate}
+  \item \textbf{Bloco Convolucional Causal Residual:} o tensor é transposto para $(B, 12, 48)$. Para evitar vazamento de informação futura e evitar zeros artificiais na extremidade recente $t-1$, aplica-se padding assimétrico exclusivo à esquerda com replicação de borda via \texttt{F.pad(..., (k - 1, 0), mode="replicate")}:
+  \begin{align}
+    \mathbf{H}_1 &= \operatorname{Dropout}_{0{,}10}\Bigl(\operatorname{GELU}\bigl(\operatorname{BN}_1(\operatorname{Conv1d}_{k=5}(\operatorname{Pad}_{4,0}(X^\top)))\bigr)\Bigr) \in \mathbb{R}^{B \times 64 \times 48}, \\
+    \mathbf{H}_2 &= \operatorname{BN}_2\bigl(\operatorname{Conv1d}_{k=3}(\operatorname{Pad}_{2,0}(\mathbf{H}_1))\bigr) \in \mathbb{R}^{B \times 64 \times 48}, \\
+    \mathbf{C} &= \operatorname{GELU}\bigl(\mathbf{H}_2 + \operatorname{Conv1d}_{k=1}(X^\top)\bigr)^\top \in \mathbb{R}^{B \times 48 \times 64}.
+  \end{align}
+  Todas as camadas \texttt{Conv1d} são inicializadas com \textit{Kaiming Normal}.
+  \item \textbf{Backbone GRU e Cabeça de Projeção:} a sequência de mapas locais $\mathbf{C}$ alimenta uma \texttt{nn.GRU(64, 64, num\_layers=2, dropout=0.20)} com inicialização ortogonal nos pesos recorrentes. O último estado passa por \texttt{LayerNorm(64) -> Dropout(0.20) -> Linear(64, 32) -> GELU -> Dropout(0.10) -> Linear(32, 1)}, com \texttt{weight\_decay = 1e-4}.
+\end{enumerate}
+
+% ==============================================================================
+\section{Configurações, Hiperparâmetros e Guia de Replicação}
+% ==============================================================================
+
+\subsection{Função de Perda, Otimização, Gradient Clipping e Scheduler}
+
+O treinamento é conduzido sobre a variável alvo padronizada ($z_t$) utilizando:
+\begin{itemize}
+  \item \textbf{Huber Loss ($\delta = 1{,}0$):} combina sensibilidade quadrática para erros normais com crescimento linear para desvios abruptos de sensores industriais:
+  \begin{equation}
+  \mathcal{L}_\delta(e) =
+  \begin{cases}
+  \frac{1}{2} e^2, & \text{se } |e| \le \delta, \\
+  \delta \bigl(|e| - \frac{1}{2}\delta\bigr), & \text{caso contrário,}
+  \end{cases}
+  \qquad e = \hat{z}_t - z_t.
+  \end{equation}
+  \item \textbf{Otimizador \texttt{AdamW}:} taxa inicial $\eta_0 = 10^{-3}$ e \texttt{weight\_decay} específico por modelo ($0$ para \texttt{mlp\_baseline} e \texttt{gru\_standard}; $5\times 10^{-4}$ para \texttt{gru\_regularized}; $10^{-4}$ para \texttt{cnn1d\_gru}).
+  \item \textbf{Gradient Clipping:} após \texttt{loss.backward()}, limita a norma $L_2$ global dos gradientes em \texttt{max\_norm = 1.0} via \texttt{nn.utils.clip\_grad\_norm\_}, registrando a norma média pré-clipping por época em \texttt{grad\_norm.csv}.
+  \item \textbf{Learning Rate Scheduler (\texttt{ReduceLROnPlateau}):} monitora \texttt{val\_loss} a cada época; após \texttt{patience = 3} épocas sem redução, multiplica a taxa de aprendizado por \texttt{factor = 0.5} até o piso \texttt{min\_lr = 1e-6}.
+  \item \textbf{Early Stopping:} encerra o treinamento caso \texttt{val\_loss} não melhore ao menos \texttt{min\_delta = 1e-5} por \texttt{6} épocas consecutivas, restaurando automaticamente os pesos da melhor época de validação.
+\end{itemize}
+
+\subsection{Tabela Consolidada de Hiperparâmetros e Ambiente Computacional}
+
+\begin{table}[H]
+\centering
+\caption{Especificações do ambiente de execução e tabela completa de hiperparâmetros.}
+\label{tab:hyperparams}
+\scriptsize
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{llp{8.2cm}}
+\toprule
+\textbf{Categoria} & \textbf{Parâmetro} & \textbf{Valor Utilizado} \\
+\midrule
+\multirow{3}{*}{\textbf{Hardware / SO}}
+ & Sistema Operacional & Linux \\
+ & GPU (CUDA) & \texttt{NVIDIA GeForce RTX 3070 Ti} \\
+ & Semente Base (\texttt{seed}) & \texttt{42} (por fold $k$: \texttt{42 + k - 1}) \\
+\midrule
+\multirow{2}{*}{\textbf{Software}}
+ & Interpretador / Framework & Python \texttt{3.12.3} $\cdot$ PyTorch \texttt{2.15.0+cu132} \\
+ & Bibliotecas Científicas & NumPy \texttt{2.5.4} $\cdot$ Pandas \texttt{3.1.0} $\cdot$ Scikit-Learn \texttt{1.9.1} $\cdot$ Matplotlib \texttt{3.11.2} $\cdot$ PyYAML \texttt{6.0.3} \\
+\midrule
+\multirow{6}{*}{\textbf{Dados / CV}}
+ & Reamostragem / Escalonamento & \texttt{5min} (\texttt{closed='left', label='left'}) $\cdot$ \texttt{StandardScaler} (fit no treino do fold) \\
+ & Filtro Físico & $W_s > 4000\text{ kW}$, $r_p \ge 1{,}05$, $\eta_p \in [50\%,\, 100\%]$ \\
+ & Imputação / Embargo & \texttt{ffill(limit=3)} ($\le 15\text{ min}$) $\cdot$ \texttt{split\_gap\_steps = 1} \\
+ & Janelamento & \texttt{lookback = 48} (4 h) $\cdot$ \texttt{horizon = 1} (5 min) $\cdot$ \texttt{stride = 1} \\
+ & Validação Cruzada & \texttt{TimeSeriesSplit(n\_splits=5, gap=1)} nos 85\% iniciais \\
+ & Teste Holdout & 15\% finais (\texttt{test\_ratio = 0.15}, 7.764 janelas) \\
+\midrule
+\multirow{5}{*}{\textbf{Treinamento}}
+ & Épocas / Batch Size & \texttt{epochs = 25} $\cdot$ \texttt{batch\_size = 128} \\
+ & Loss / Otimizador & \texttt{HuberLoss(delta=1.0)} $\cdot$ \texttt{AdamW(lr=0.001)} \\
+ & Gradient Clipping & \texttt{grad\_clip\_norm = 1.0} \\
+ & Scheduler & \texttt{ReduceLROnPlateau(factor=0.5, patience=3, min\_lr=1e-6)} \\
+ & Early Stopping & \texttt{patience = 6} $\cdot$ \texttt{min\_delta = 1e-5} \\
+\midrule
+\multirow{4}{*}{\textbf{Modelos}}
+ & \texttt{mlp\_baseline} & \texttt{hidden\_size=64, num\_layers=2, dropout=0.0, weight\_decay=0.0} (41.153 params) \\
+ & \texttt{gru\_standard} & \texttt{hidden\_size=64, num\_layers=2, dropout=0.0, weight\_decay=0.0} (40.001 params) \\
+ & \texttt{gru\_regularized} & \texttt{hidden=64, layers=2, dropout=0.25, in\_drop=0.10, head=32, wd=5e-4} (42.241 params) \\
+ & \texttt{cnn1d\_gru} & \texttt{cnn\_ch=64, k=5/3, hidden=64, layers=2, dropout=0.20, head=32, wd=1e-4} (69.505 params) \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}
+
+\subsection{Configuração Declarativa Integral (\texttt{ai/config.yaml})}
+
+\begin{lstlisting}[caption={Arquivo oficial \texttt{ai/config.yaml} utilizado para gerar todos os resultados deste relatório.},label={lst:yaml}]
+experiment:
+  name: "compressor_cbm_forecasting"
+  seed: 42
+  device: "auto"
+  output_dir: "results/ai"
+  plot_format: "pdf"
+
+data:
+  csv_path: "data/compressor.csv"
+  reconstruct_poly_eff_dev: true
+  drop_all_nan_cols: true
+  nrows: null
+
+cv:
+  enabled: true
+  n_splits: 5
+  max_train_size: null
+
+preprocessing:
+  feature_cols:
+    - "act_press_ratio"
+    - "exp_press_ratio"
+    - "press_rat_dev"
+    - "act_poly_head"
+    - "exp_poly_head"
+    - "poly_head_dev"
+    - "act_shaft_power"
+    - "exp_shaft_power"
+    - "shaft_pwr_dev"
+    - "act_poly_eff"
+    - "exp_poly_eff"
+    - "poly_eff_dev"
+  target_cols: ["act_poly_eff"]
+  resample_freq: "5min"
+  filter_physical_anomalies: true
+  min_power_kw: 4000.0
+  min_press_ratio: 1.05
+  min_eff_pct: 50.0
+  max_eff_pct: 100.0
+  train_ratio: 0.70
+  val_ratio: 0.15
+  test_ratio: 0.15
+  split_gap_steps: 1
+  max_ffill_steps: 3
+  scaler_type: "standard"
+
+windowing:
+  lookback: 48
+  horizon: 1
+  stride_train: 1
+  stride_eval: 1
+
+model:
+  names: ["mlp_baseline", "gru_standard", "gru_regularized", "cnn1d_gru"]
+  hidden_size: 64
+  num_layers: 2
+  dropout: 0.20
+  bidirectional: false
+  head_hidden_size: 32
+  mlp_baseline:
+    hidden_size: 64
+    num_layers: 2
+    dropout: 0.0
+    weight_decay: 0.0
+  gru_standard:
+    hidden_size: 64
+    num_layers: 2
+    weight_decay: 0.0
+  gru_regularized:
+    hidden_size: 64
+    num_layers: 2
+    dropout: 0.25
+    input_dropout: 0.10
+    head_hidden_size: 32
+    weight_decay: 0.0005
+  cnn1d_gru:
+    cnn_channels: 64
+    kernel_size: 5
+    hidden_size: 64
+    num_layers: 2
+    dropout: 0.20
+    head_hidden_size: 32
+    weight_decay: 0.0001
+
+training:
+  epochs: 25
+  batch_size: 128
+  lr: 0.001
+  weight_decay: 0.0001
+  loss: "huber"
+  optimizer: "adamw"
+  scheduler: "reduce_on_plateau"
+  scheduler_patience: 3
+  scheduler_factor: 0.5
+  min_lr: 0.000001
+  grad_clip_norm: 1.0
+  early_stopping_patience: 6
+  early_stopping_min_delta: 0.00001
+  num_workers: 0
+  pin_memory: true
+\end{lstlisting}
+
+\subsection{Passo a Passo de Execução para Replicação}
+
+Para reproduzir integralmente os resultados a partir da raiz do repositório (\texttt{DeepLearning2026-3/}):
+
+\begin{lstlisting}[language=bash,caption={Comandos exatos para preparação do ambiente e execução completa do experimento.}]
+# 1. Ativar o ambiente virtual (ou criar e instalar requirements.txt)
+source deep-venv/bin/activate
+
+# 2. Executar o treinamento completo (4 modelos x 5 folds TimeSeriesSplit + Teste Holdout)
+python ai/run.py --config ai/config.yaml
+# Alternativa equivalente pela raiz:
+python run.py --config ai/config.yaml
+
+# 3. (Opcional) Executar modelos individuais usando os perfis em ai/configs/
+python run.py --config ai/configs/mlp_baseline.yaml
+python run.py --config ai/configs/gru_standard.yaml
+python run.py --config ai/configs/gru_regularized.yaml
+python run.py --config ai/configs/cnn1d_gru.yaml
+\end{lstlisting}
+
+Ao final da execução (duração observada de \texttt{8m32s} na GPU RTX 3070 Ti), são gravados \textbf{233 arquivos PDF} pareados 1-para-1 com \textbf{233 arquivos CSV} contendo exatamente os valores plotados, além das tabelas consolidadas \texttt{results/ai/cv\_summary\_metrics.csv}, \texttt{results/ai/cv\_folds\_metrics\_all\_models.csv}, \texttt{results/ai/metrics\_comparison.csv} e \texttt{results/ai/pipeline\_report.json}.
+
+% ==============================================================================
+\section{Métricas de Avaliação e Resultados Experimentais}
+% ==============================================================================
+
+\subsection{Definição das Métricas na Escala Física Original}
+
+Antes do cálculo das métricas, todas as predições $\hat{z}_t$ e valores reais $z_t$ são revertidos para a unidade física original (\% de eficiência politrópica) via $\hat{y}_t = \text{target\_scaler}^{-1}(\hat{z}_t)$ usando o escalonador ajustado exclusivamente no treino daquele fold:
+\begin{align}
+\text{MAE} &= \frac{1}{N} \sum_{i=1}^N |y_i - \hat{y}_i|, &
+\text{MSE} &= \frac{1}{N} \sum_{i=1}^N (y_i - \hat{y}_i)^2, &
+\text{RMSE} &= \sqrt{\text{MSE}}, \\
+\text{MAPE (\%)} &= \frac{100}{N} \sum_{i=1}^N \left|\frac{y_i - \hat{y}_i}{y_i}\right|, &
+\text{sMAPE (\%)} &= \frac{100}{N} \sum_{i=1}^N \frac{|y_i - \hat{y}_i|}{(|y_i| + |\hat{y}_i|)/2}, &
+R^2 &= 1 - \frac{\sum_{i=1}^N (y_i - \hat{y}_i)^2}{\sum_{i=1}^N (y_i - \bar{y})^2}.
+\end{align}
+
+\subsection{Resultados Consolidados (CV 5-Fold, OOF-CV e Teste Holdout)}
+
+A Tabela~\ref{tab:results_summary} reúne o comparativo completo dos quatro modelos treinados frente ao baseline físico de persistência ingênua ($\hat{y}_t = y_{t-1}$).
+
+\begin{table}[H]
+\centering
+\caption{Desempenho consolidado na escala física original (\% de eficiência politrópica).}
+\label{tab:results_summary}
+\scriptsize
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{llccccc}
+\toprule
+\textbf{Modelo} & \textbf{Regime} & \textbf{RMSE} & \textbf{MAE} & \textbf{MAPE (\%)} & \textbf{sMAPE (\%)} & \textbf{$R^2$} \\
+\midrule
+\multirow{2}{*}{\textit{Persistência Ingênua} ($\hat{y}_t = y_{t-1}$)}
+ & CV 5-Fold (Média $\pm$ DP) & $0{,}7478 \pm 0{,}1203$ & $0{,}5626 \pm 0{,}0848$ & $0{,}6760$ & --- & $0{,}4615$ \\
+ & Teste Holdout & $0{,}6636$ & $0{,}4751$ & $0{,}5700$ & --- & $0{,}3710$ \\
+\midrule
+\multirow{3}{*}{\textbf{MLP Simples (Baseline)}}
+ & CV 5-Fold (Média $\pm$ DP) & $0{,}5767 \pm 0{,}0791$ & $0{,}4263 \pm 0{,}0647$ & $0{,}5131$ & $0{,}5126$ & $0{,}6904$ \\
+ & OOF-CV (36.659 jan.)        & $0{,}5812$ & $0{,}4264$ & $0{,}5133$ & $0{,}5127$ & $0{,}8394$ \\
+ & Teste Holdout (7.764 jan.)  & $0{,}4979$ & $0{,}3738$ & $0{,}4512$ & $0{,}4511$ & $0{,}6458$ \\
+\midrule
+\multirow{3}{*}{\textbf{GRU Padrão (Sem Reg.)}}
+ & CV 5-Fold (Média $\pm$ DP) & $\mathbf{0{,}4880 \pm 0{,}0777}$ & $\mathbf{0{,}3555 \pm 0{,}0560}$ & $\mathbf{0{,}4288}$ & $\mathbf{0{,}4282}$ & $\mathbf{0{,}7758}$ \\
+ & OOF-CV (36.659 jan.)        & $\mathbf{0{,}4929}$ & $\mathbf{0{,}3555}$ & $\mathbf{0{,}4288}$ & $\mathbf{0{,}4282}$ & $\mathbf{0{,}8845}$ \\
+ & Teste Holdout (7.764 jan.)  & $\mathbf{0{,}4386}$ & $\mathbf{0{,}3212}$ & $\mathbf{0{,}3881}$ & $\mathbf{0{,}3876}$ & $\mathbf{0{,}7251}$ \\
+\midrule
+\multirow{3}{*}{\textbf{GRU com Regularização}}
+ & CV 5-Fold (Média $\pm$ DP) & $0{,}6150 \pm 0{,}1836$ & $0{,}4254 \pm 0{,}0876$ & $0{,}5146$ & $0{,}5132$ & $0{,}6794$ \\
+ & OOF-CV (36.659 jan.)        & $0{,}6370$ & $0{,}4256$ & $0{,}5148$ & $0{,}5134$ & $0{,}8070$ \\
+ & Teste Holdout (7.764 jan.)  & $0{,}4825$ & $0{,}3555$ & $0{,}4295$ & $0{,}4291$ & $0{,}6674$ \\
+\midrule
+\multirow{3}{*}{\textbf{Híbrido CNN1D + GRU}}
+ & CV 5-Fold (Média $\pm$ DP) & $0{,}5540 \pm 0{,}1532$ & $0{,}3847 \pm 0{,}0803$ & $0{,}4653$ & $0{,}4642$ & $0{,}7343$ \\
+ & OOF-CV (36.659 jan.)        & $0{,}5709$ & $0{,}3847$ & $0{,}4653$ & $0{,}4642$ & $0{,}8450$ \\
+ & Teste Holdout (7.764 jan.)  & $0{,}4584$ & $0{,}3334$ & $0{,}4026$ & $0{,}4024$ & $0{,}6998$ \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}
+
+\subsection{Desempenho Detalhado Fold a Fold}
+
+\begin{table}[H]
+\centering
+\caption{Métricas individuais por fold (1 a 5) extraídas de \texttt{results/ai/cv\_folds\_metrics\_all\_models.csv}.}
+\label{tab:folds_detail}
+\scriptsize
+\begin{tabular}{lccccccc}
+\toprule
+\textbf{Modelo} & \textbf{Fold} & \textbf{Melhor Época} & \textbf{Val Loss (Esc.)} & \textbf{MAE} & \textbf{RMSE} & \textbf{MAPE (\%)} & \textbf{$R^2$} \\
+\midrule
+\texttt{mlp\_baseline} & 1 & 13 & 0,065404 & 0,3191 & 0,4444 & 0,3815 & 0,8872 \\
+\texttt{mlp\_baseline} & 2 & 9  & 0,089345 & 0,4812 & 0,6477 & 0,5879 & 0,4467 \\
+\texttt{mlp\_baseline} & 3 & 13 & 0,061377 & 0,4715 & 0,6237 & 0,5700 & 0,8678 \\
+\texttt{mlp\_baseline} & 4 & 7  & 0,055436 & 0,4384 & 0,5930 & 0,5215 & 0,5516 \\
+\texttt{mlp\_baseline} & 5 & 6  & 0,058512 & 0,4211 & 0,5749 & 0,5048 & 0,6984 \\
+\midrule
+\texttt{gru\_standard} & 1 & 4  & 0,049483 & 0,2813 & 0,3805 & 0,3367 & 0,9173 \\
+\texttt{gru\_standard} & 2 & 19 & 0,072518 & 0,4303 & 0,5862 & 0,5261 & 0,5468 \\
+\texttt{gru\_standard} & 3 & 16 & 0,044820 & 0,3854 & 0,5326 & 0,4684 & 0,9036 \\
+\texttt{gru\_standard} & 4 & 23 & 0,036954 & 0,3460 & 0,4833 & 0,4116 & 0,7022 \\
+\texttt{gru\_standard} & 5 & 14 & 0,037537 & 0,3346 & 0,4573 & 0,4012 & 0,8092 \\
+\midrule
+\texttt{gru\_regularized} & 1 & 13 & 0,058872 & 0,3058 & 0,4154 & 0,3666 & 0,9015 \\
+\texttt{gru\_regularized} & 2 & 9  & 0,087940 & 0,4810 & 0,6423 & 0,5878 & 0,4559 \\
+\texttt{gru\_regularized} & 3 & 25 & 0,097912 & 0,5338 & 0,9087 & 0,6557 & 0,7194 \\
+\texttt{gru\_regularized} & 4 & 10 & 0,051552 & 0,4198 & 0,5725 & 0,4993 & 0,5822 \\
+\texttt{gru\_regularized} & 5 & 15 & 0,051084 & 0,3866 & 0,5360 & 0,4638 & 0,7379 \\
+\midrule
+\texttt{cnn1d\_gru} & 1 & 16 & 0,053729 & 0,2917 & 0,3976 & 0,3492 & 0,9097 \\
+\texttt{cnn1d\_gru} & 2 & 11 & 0,083292 & 0,4678 & 0,6252 & 0,5715 & 0,4845 \\
+\texttt{cnn1d\_gru} & 3 & 24 & 0,077239 & 0,4695 & 0,7845 & 0,5761 & 0,7908 \\
+\texttt{cnn1d\_gru} & 4 & 22 & 0,039212 & 0,3584 & 0,4988 & 0,4265 & 0,6828 \\
+\texttt{cnn1d\_gru} & 5 & 25 & 0,038543 & 0,3362 & 0,4638 & 0,4031 & 0,8037 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Visualização Comparativa e Diagnósticos}
+
+\begin{figure}[H]
+  \centering
+  \begin{subfigure}[b]{0.48\textwidth}
+    \centering
+    \includeplot[width=\textwidth]{../results/ai/comparison_cv_rmse.pdf}
+    \caption{RMSE (CV Média $\pm$ DP vs. Teste)}
+  \end{subfigure}
+  \hfill
+  \begin{subfigure}[b]{0.48\textwidth}
+    \centering
+    \includeplot[width=\textwidth]{../results/ai/comparison_cv_mae.pdf}
+    \caption{MAE (CV Média $\pm$ DP vs. Teste)}
+  \end{subfigure}
+  \caption{Comparativo de erro na escala física entre os quatro modelos.}
+  \label{fig:comp_cv_err}
+\end{figure}
+
+\begin{figure}[H]
+  \centering
+  \begin{subfigure}[b]{0.48\textwidth}
+    \centering
+    \includeplot[width=\textwidth]{../results/ai/comparison_cv_r2.pdf}
+    \caption{Coeficiente de Determinação $R^2$}
+  \end{subfigure}
+  \hfill
+  \begin{subfigure}[b]{0.48\textwidth}
+    \centering
+    \includeplot[width=\textwidth]{../results/ai/cv_folds_evolution_rmse.pdf}
+    \caption{Evolução do RMSE do Fold 1 ao Fold 5}
+  \end{subfigure}
+  \caption{Coeficiente $R^2$ consolidado e trajetória de erro ao longo da expansão temporal dos folds.}
+  \label{fig:comp_r2_evol}
+\end{figure}
+
+\begin{figure}[H]
+  \centering
+  \includeplot[width=0.92\textwidth]{../results/ai/comparison_test_zoom_all_models.pdf}
+  \caption{Comparativo multi-modelo nos primeiros 200 passos do Teste Holdout (escala física).}
+  \label{fig:test_zoom}
+\end{figure}
+
+\begin{figure}[H]
+  \centering
+  \includeplot[width=0.92\textwidth]{../results/ai/gru_standard/series_test.pdf}
+  \caption{Série temporal completa no Teste Holdout para o melhor modelo (\texttt{gru\_standard}): valor real vs. predito.}
+  \label{fig:gru_series_test}
+\end{figure}
+
+\begin{figure}[H]
+  \centering
+  \begin{subfigure}[b]{0.48\textwidth}
+    \centering
+    \includeplot[width=\textwidth]{../results/ai/gru_standard/cv_loss_train_val.pdf}
+    \caption{Curvas de Loss (Treino vs. Val) por fold}
+  \end{subfigure}
+  \hfill
+  \begin{subfigure}[b]{0.48\textwidth}
+    \centering
+    \includeplot[width=\textwidth]{../results/ai/gru_standard/parity_test.pdf}
+    \caption{Dispersão de Paridade 1:1 no Teste Holdout}
+  \end{subfigure}
+  \caption{Diagnóstico do melhor modelo (\texttt{gru\_standard}): convergência por fold e aderência 1:1 no teste cego.}
+  \label{fig:gru_diag}
+\end{figure}
+
+\subsection{Análise Técnica dos Resultados}
+
+\begin{enumerate}
+  \item \textbf{Capacidade Preditiva Real vs. Persistência e Resíduos:}
+  Na escala de 5 minutos, a \texttt{gru\_standard} reduz o RMSE em $34{,}7\%$ na validação cruzada ($0{,}7478\% \to 0{,}4880\%$) e em $33{,}9\%$ no Teste Holdout ($0{,}6636\% \to 0{,}4386\%$), elevando o $R^2$ no teste de $0{,}3710$ para $0{,}7251$. Os resíduos no teste apresentam viés médio próximo a zero ($+0{,}0412\%$) e autocorrelações residuais inferiores a $0{,}055$ entre os lags de 5 min e 1 hora, indicando que o modelo capturou quase toda a estrutura temporal determinística acima do piso de ruído de alta frequência do sensor.
+
+  \item \textbf{Ablação entre \texttt{GRU Padrão} e \texttt{GRU Regularizada}:}
+  Com 36.415 janelas no Fold 5 para 40.001 parâmetros, a \texttt{gru\_standard} apresenta baixa discrepância treino/validação (\texttt{train\_loss = 0,0299} vs. \texttt{val\_loss = 0,0375}). Na \texttt{gru\_regularized}, a combinação simultânea de \texttt{input\_dropout = 0.10} (que descarta aleatoriamente leituras recentes contínuas dos sensores), \texttt{dropout = 0.25} recorrente, dupla camada \texttt{LayerNorm} e \texttt{weight\_decay = 5e-4} produziu subajuste (\textit{underfitting}: \texttt{train\_loss = 0,0493} vs. \texttt{val\_loss = 0,0511} no Fold 5).
+
+  \item \textbf{Comportamento do Híbrido \texttt{CNN1D + GRU}:}
+  Por possuir $73{,}8\%$ mais parâmetros (69.505) e camadas \texttt{BatchNorm1d}, o modelo híbrido oscila mais nos folds iniciais (Folds 2 e 3, com menos histórico), mas converge consistentemente conforme o treino cresce, atingindo $\text{RMSE} = 0{,}4638\%$ no Fold 5 e $\text{RMSE} = 0{,}4584\%$ ($R^2 = 0{,}6998$) no Teste Holdout, superando tanto o \texttt{MLP Baseline} quanto a \texttt{GRU Regularizada}.
+
+  \item \textbf{Relação entre $\text{RMSE}$ e $R^2$ entre OOF-CV e Teste Holdout:}
+  Embora o erro absoluto no Teste Holdout seja menor ($\text{RMSE} = 0{,}4386\%$ contra $0{,}4929\%$ no OOF-CV), o $R^2$ no teste ($0{,}7251$) é numericamente menor que no OOF-CV ($0{,}8845$). Isso decorre da identidade $R^2 = 1 - (\text{RMSE}/\sigma_y)^2$: durante os 5 meses da CV houve transições amplas de regime operacional ($\sigma_y \approx 1{,}45\%$), enquanto em fevereiro de 2020 (Teste Holdout) o compressor operou em regime estacionário muito estável ($\mu = 82{,}92\%$, $\sigma_y = 0{,}84\%$), reduzindo a variância total do denominador.
+\end{enumerate}
+
+\end{document}

@@ -1,0 +1,56 @@
+services:
+  # Treinamento padrão utilizando GPU NVIDIA (CUDA)
+  train:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: compressor-dl:latest
+    shm_size: "2gb"
+    volumes:
+      - ./data:/app/data:ro
+      - ./results:/app/results
+      - ./ai/config.yaml:/app/ai/config.yaml:ro
+    command: ["python", "run.py", "--config", "ai/config.yaml"]
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+
+  # Treinamento em CPU (útil em máquinas sem GPU NVIDIA)
+  train-cpu:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        BASE_IMAGE: python:3.12-slim
+    image: compressor-dl:cpu
+    profiles: ["cpu"]
+    volumes:
+      - ./data:/app/data:ro
+      - ./results:/app/results
+      - ./ai/config.yaml:/app/ai/config.yaml:ro
+    command: ["python", "run.py", "--config", "ai/config.yaml", "--device", "cpu"]
+
+  # Execução da Análise Exploratória de Dados (EDA)
+  eda:
+    image: compressor-dl:latest
+    profiles: ["eda"]
+    volumes:
+      - ./data:/app/data:ro
+      - ./results:/app/results
+    command: ["python", "scripts/run_eda.py", "--data-path", "data/compressor.csv", "--output-dir", "results/eda", "--format", "pdf"]
+
+  # JupyterLab para inspeção interativa do notebook eda/analise_compressor.ipynb
+  jupyter:
+    image: compressor-dl:latest
+    profiles: ["jupyter"]
+    ports:
+      - "127.0.0.1:8888:8888"
+    volumes:
+      - ./data:/app/data:ro
+      - ./results:/app/results
+      - ./eda:/app/eda
+    command: ["jupyter", "lab", "--ip=0.0.0.0", "--port=8888", "--no-browser"]

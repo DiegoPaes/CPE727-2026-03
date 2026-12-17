@@ -1,0 +1,108 @@
+# Ambientes virtuais
+# ==============================================================================
+# Ambientes Virtuais e Dependências
+# ==============================================================================
+deep-venv/
+.venv/
+venv/
+env/
+ENV/
+env.bak/
+venv.bak/
+
+# Dados brutos e processados (especialmente compressor.csv que tem >100MB)
+# ==============================================================================
+# Dados Brutos e Processados
+# ==============================================================================
+data/
+*.csv
+*.tsv
+*.parquet
+*.feather
+*.h5
+*.hdf5
+
+# Resultados, gráficos, métricas e artefatos de experimentos
+# ==============================================================================
+# Resultados de Experimentos, Métricas, Gráficos e Artefatos
+# (Garante que nenhum resultado seja salvo ou rastreado pelo Git)
+# ==============================================================================
+results/
+output/
+outputs/
+plots/
+figures/
+reports/
+metrics/
+checkpoints/
+artifacts/
+saved_models/
+
+# Arquivos de gráficos e figuras exportadas
+*.pdf
+# Pesos de modelos treinados e checkpoints PyTorch
+*.png
+*.jpg
+*.jpeg
+*.svg
+*.eps
+
+# Checkpoints e pesos de redes neurais (PyTorch, ONNX, etc.)
+*.pt
+*.pth
+*.ckpt
+*.onnx
+*.bin
+
+# Bytecode e caches do Python
+# Serialização de scalers, modelos e encoders
+*.pkl
+*.pickle
+*.joblib
+
+# Relatórios e resumos de métricas
+pipeline_report.json
+*report*.json
+*metrics*.json
+*predictions*.json
+
+# ==============================================================================
+# Bytecode e Caches do Python
+# ==============================================================================
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.pytest_cache/
+.coverage
+htmlcov/
+
+# ==============================================================================
+# Jupyter Notebooks
+# ==============================================================================
+.ipynb_checkpoints/
+*-checkpoint.ipynb
+
+# IDEs e editores
+# ==============================================================================
+# IDEs e Editores de Código
+# ==============================================================================
+.vscode/
+.idea/
+*.sublime-project
+*.sublime-workspace
+
+# Logs e arquivos de execução
+# ==============================================================================
+# Logs, Monitoramento e Profiling
+# ==============================================================================
+*.log
+runs/
+wandb/
+
+# Sistema operacional
+# ==============================================================================
+# Sistema Operacional
+# ==============================================================================
+.DS_Store
+Thumbs.db
