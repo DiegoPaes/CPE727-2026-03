@@ -1,0 +1,22 @@
+CONTÊINER ufrj-dl
+=================
+Pasta de construção (todos juntos):
+  Dockerfile  requirements.txt  run.sh
+  modelo_cnn.py  modelo_transformer.py  comparar_modelos.py  gradcam.py  benchmark_inferencia.py   (seus originais, sem modificar)
+
+1) (Opcional, recomendado) fixar as 5 versões que o pip freeze não informou:
+   python -c "import pandas, statsmodels, mplcairo, tqdm, PIL; print('pandas==%s statsmodels==%s tqdm==%s pillow==%s' % (pandas.__version__, statsmodels.__version__, tqdm.__version__, PIL.__version__))"
+   pip list --format=freeze | grep -i mplcairo
+   -> substituir as linhas sem versão do requirements.txt.
+
+2) Construir:
+   docker build -t ufrj-dl .
+
+3) Executar tudo (horas de treinamento):
+   docker run --rm --gpus all --shm-size=8g \
+     -v /CAMINHO/imagens:/data/imagens:ro \
+     -v /CAMINHO/saida:/work \
+     ufrj-dl
+
+   Somente um script:   ... ufrj-dl comparar_modelos.py
+   Saída em /CAMINHO/saida: graficas/  resultados/  modelos/  benchmark_inferencia.txt
